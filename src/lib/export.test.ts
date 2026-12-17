@@ -82,6 +82,22 @@ describe("downloadCsv", () => {
     },
   );
 
+  it("guards every cell, not just the first row or column", async () => {
+    const rows = await exported([
+      { name: "web-01", owner: "Ana", note: "ok" },
+      { name: "db-01", owner: "Bo", note: "fine" },
+      { name: "fw-01", owner: "=evil()", note: "@SUM(A1)" },
+    ]);
+    expect(rows[2]).toEqual({ name: "fw-01", owner: "'=evil()", note: "'@SUM(A1)" });
+    expect(rows.slice(0, 2).map((r) => r.owner)).toEqual(["Ana", "Bo"]);
+  });
+
+  // Intended trade-off (OWASP): text that merely looks like a formula is prefixed too.
+  it("also prefixes harmless text that starts with + or -, such as phone numbers", async () => {
+    const rows = await exported([{ phone: "+855 12 345 678" }, { phone: "-5" }]);
+    expect(rows.map((r) => r.phone)).toEqual(["'+855 12 345 678", "'-5"]);
+  });
+
   it("leaves safe text alone, including formula characters later in the text", async () => {
     const values = ["web-01", "a=b", "x-y", "user@example.com", "'quoted"];
     const rows = await exported(values.map((name) => ({ name })));
