@@ -30,11 +30,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
       - run: .github/scripts/claude-review.test.sh
       - run: npm run build
+      # Last, so a formatting slip doesn't hide the results of the checks above.
+      - run: npm run format:check
 
   web-e2e:
     name: Web e2e (Playwright)
