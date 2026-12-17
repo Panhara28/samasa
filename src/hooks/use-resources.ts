@@ -15,7 +15,9 @@ function scope<T>(rows: T[], tenantId: string): T[] {
   });
 }
 
-export function useResources<K extends CollectionKey>(keys: readonly K[]): { status: LoadStatus; data: Pick<Database, K>; retry: () => void } {
+export function useResources<K extends CollectionKey>(
+  keys: readonly K[],
+): { status: LoadStatus; data: Pick<Database, K>; retry: () => void } {
   const ready = useSession((s) => s.ready);
   const tenantId = useSession((s) => s.tenantId);
   const raw = useDb(useShallow((s) => keys.map((k) => s.db[k]) as unknown[]));
@@ -29,10 +31,16 @@ export function useResources<K extends CollectionKey>(keys: readonly K[]): { sta
   const keyList = keys.join(",");
   const data = useMemo(() => {
     const names = keyList.split(",");
-    return Object.fromEntries(names.map((k, i) => [k, scope(raw[i] as unknown[], tenantId)])) as unknown as Pick<Database, K>;
+    return Object.fromEntries(
+      names.map((k, i) => [k, scope(raw[i] as unknown[], tenantId)]),
+    ) as unknown as Pick<Database, K>;
   }, [raw, keyList, tenantId]);
 
-  const status: LoadStatus = statuses.includes("error") ? "error" : ready && statuses.every((s) => s === "success") ? "success" : "loading";
+  const status: LoadStatus = statuses.includes("error")
+    ? "error"
+    : ready && statuses.every((s) => s === "success")
+      ? "success"
+      : "loading";
   const retry = () => keys.forEach((k, i) => statuses[i] !== "success" && void loadCollection(k));
   return { status, data, retry };
 }

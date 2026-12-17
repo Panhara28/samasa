@@ -15,5 +15,10 @@ type Cell = string | number | boolean | null;
 const safe = (v: Cell): Cell => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
 export function downloadCsv(name: string, rows: Record<string, Cell>[]) {
-  downloadFile(name, Papa.unparse(rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, safe(v)])))));
+  downloadFile(
+    name,
+    Papa.unparse(
+      rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, safe(v)]))),
+    ),
+  );
 }

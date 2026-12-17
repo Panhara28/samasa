@@ -16,7 +16,19 @@ const SlotContext = createContext<HTMLElement | null>(null);
 const PRIORITY = { M: "Must have", S: "Should have", O: "Optional" } as const;
 
 /** Standard page frame: title, description, requirement badges and an action slot. */
-export function PageShell({ page, title, description, guide, children }: { page: PageKey; title?: string; description?: string; /** Tour to offer when it differs from the page key. */ guide?: GuideKey; children: React.ReactNode }) {
+export function PageShell({
+  page,
+  title,
+  description,
+  guide,
+  children,
+}: {
+  page: PageKey;
+  title?: string;
+  description?: string;
+  /** Tour to offer when it differs from the page key. */ guide?: GuideKey;
+  children: React.ReactNode;
+}) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const meta: PageMeta = PAGES[page];
   const t = useT();
@@ -31,26 +43,55 @@ export function PageShell({ page, title, description, guide, children }: { page:
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-1 pt-1">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <h1 className="text-xl font-semibold tracking-tight text-balance">{title ?? t(meta.title)}</h1>
+              <h1 className="text-xl font-semibold tracking-tight text-balance">
+                {title ?? t(meta.title)}
+              </h1>
               <span className="flex flex-wrap gap-1">
                 {meta.reqs.map((r) => (
                   <Tooltip key={r.id}>
-                    <TooltipTrigger render={<span tabIndex={0} className="rounded-full border px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground focus-visible:outline-2" />}>
+                    <TooltipTrigger
+                      render={
+                        <span
+                          tabIndex={0}
+                          className="rounded-full border px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground focus-visible:outline-2"
+                        />
+                      }
+                    >
                       {r.id} [{r.priority}]
                     </TooltipTrigger>
-                    <TooltipContent>Requirement {r.id}: {PRIORITY[r.priority]}</TooltipContent>
+                    <TooltipContent>
+                      Requirement {r.id}: {PRIORITY[r.priority]}
+                    </TooltipContent>
                   </Tooltip>
                 ))}
               </span>
-              {tourKey && ready && !denied && <Button variant="ghost" size="xs" className="text-(--link) print:hidden" onClick={() => startTour(tourKey)}><Footprints />{t("Take a tour")}</Button>}
+              {tourKey && ready && !denied && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-(--link) print:hidden"
+                  onClick={() => startTour(tourKey)}
+                >
+                  <Footprints />
+                  {t("Take a tour")}
+                </Button>
+              )}
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">{description ?? t(meta.description)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {description ?? t(meta.description)}
+            </p>
           </div>
           <div ref={setSlot} className="flex flex-wrap items-center gap-2" />
         </div>
-        {denied
-          ? <EmptyState icon={ShieldX} title="Your role cannot open this page" text={`You are signed in as ${role.name}. Switch role from the user menu to see it.`} />
-          : <Suspense fallback={<LoadingState />}>{children}</Suspense>}
+        {denied ? (
+          <EmptyState
+            icon={ShieldX}
+            title="Your role cannot open this page"
+            text={`You are signed in as ${role.name}. Switch role from the user menu to see it.`}
+          />
+        ) : (
+          <Suspense fallback={<LoadingState />}>{children}</Suspense>
+        )}
       </div>
     </SlotContext.Provider>
   );

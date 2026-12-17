@@ -8,9 +8,9 @@ export function createRandom(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const int = (min: number, max: number) => Math.floor(next() * (max - min + 1)) + min;
-  const pick = <T,>(list: readonly T[]): T => list[int(0, list.length - 1)];
+  const pick = <T>(list: readonly T[]): T => list[int(0, list.length - 1)];
   const chance = (p: number) => next() < p;
-  const sample = <T,>(list: readonly T[], n: number): T[] => {
+  const sample = <T>(list: readonly T[], n: number): T[] => {
     const pool = [...list];
     const out: T[] = [];
     while (out.length < n && pool.length) out.push(pool.splice(int(0, pool.length - 1), 1)[0]);

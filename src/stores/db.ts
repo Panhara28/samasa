@@ -20,10 +20,23 @@ interface DbState {
  */
 export const useDb = create<DbState>()(
   persist(
-    (set) => ({ db: createSeed(), reset: () => set({ db: createSeed() }), startEmpty: () => set({ db: createEmpty() }) }),
-    { name: "cmdb-demo-db", version: 4, skipHydration: true, storage: createJSONStorage(() => localStorage), partialize: (s) => ({ db: s.db }), migrate: () => ({ db: createSeed() }) },
+    (set) => ({
+      db: createSeed(),
+      reset: () => set({ db: createSeed() }),
+      startEmpty: () => set({ db: createEmpty() }),
+    }),
+    {
+      name: "cmdb-demo-db",
+      version: 4,
+      skipHydration: true,
+      storage: createJSONStorage(() => localStorage),
+      partialize: (s) => ({ db: s.db }),
+      migrate: () => ({ db: createSeed() }),
+    },
   ),
 );
 
 /** Load status per collection (the mock equivalent of a query cache). */
-export const useLoadStatus = create<{ status: Partial<Record<CollectionKey, LoadStatus>> }>()(() => ({ status: {} }));
+export const useLoadStatus = create<{ status: Partial<Record<CollectionKey, LoadStatus>> }>()(
+  () => ({ status: {} }),
+);

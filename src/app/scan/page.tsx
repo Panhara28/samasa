@@ -4,5 +4,9 @@ import { ScanView } from "@/components/views/scan";
 
 export const metadata: Metadata = { title: "Scan an asset" };
 export default function ScanPage() {
-  return <Suspense><ScanView /></Suspense>;
+  return (
+    <Suspense>
+      <ScanView />
+    </Suspense>
+  );
 }

@@ -8,4 +8,9 @@ interface UiState {
   tour: { key: GuideKey; step: number } | null;
   set: (patch: Partial<Omit<UiState, "set">>) => void;
 }
-export const useUi = create<UiState>()((set) => ({ paletteOpen: false, ciForm: null, tour: null, set: (patch) => set(patch) }));
+export const useUi = create<UiState>()((set) => ({
+  paletteOpen: false,
+  ciForm: null,
+  tour: null,
+  set: (patch) => set(patch),
+}));

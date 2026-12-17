@@ -4,7 +4,10 @@ import type { CollectionKey, Database } from "@/types";
 import type { Actor } from "@/lib/rbac";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
     this.name = "ApiError";
   }
@@ -16,7 +19,8 @@ export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 async function network(): Promise<void> {
   const { latency, simulateErrors } = useSession.getState();
   if (latency) await sleep(300 + Math.random() * 500);
-  if (simulateErrors && Math.random() < 0.25) throw new ApiError("The server did not respond. Try again.", 503);
+  if (simulateErrors && Math.random() < 0.25)
+    throw new ApiError("The server did not respond. Try again.", 503);
 }
 
 export const getDb = () => useDb.getState().db;
@@ -30,7 +34,8 @@ export function getActor(): Actor {
 
 /** Load a collection. Replace the body with `fetch("/api/<key>")` when a backend exists. */
 export async function loadCollection(key: CollectionKey): Promise<void> {
-  const mark = (s: "loading" | "success" | "error") => useLoadStatus.setState((prev) => ({ status: { ...prev.status, [key]: s } }));
+  const mark = (s: "loading" | "success" | "error") =>
+    useLoadStatus.setState((prev) => ({ status: { ...prev.status, [key]: s } }));
   mark("loading");
   try {
     await network();
@@ -47,7 +52,9 @@ function rollback<K extends CollectionKey>(key: K, before: Database, after: Data
   const old = new Map((before[key] as Row[]).map((x) => [x.id, x]));
   const next = new Map((after[key] as Row[]).map((x) => [x.id, x]));
   const current = getDb()[key] as Row[];
-  const kept = current.filter((x) => old.has(x.id) || !next.has(x.id)).map((x) => (old.get(x.id) !== next.get(x.id) ? (old.get(x.id) ?? x) : x));
+  const kept = current
+    .filter((x) => old.has(x.id) || !next.has(x.id))
+    .map((x) => (old.get(x.id) !== next.get(x.id) ? (old.get(x.id) ?? x) : x));
   const present = new Set(kept.map((x) => x.id));
   const removed = (before[key] as Row[]).filter((x) => !next.has(x.id) && !present.has(x.id));
   useDb.setState((s) => ({ db: { ...s.db, [key]: [...removed, ...kept] } }));
@@ -68,7 +75,8 @@ export async function mutate(apply: (db: Database) => Partial<Database>): Promis
 }
 
 let counter = 0;
-export const newId = (prefix: string) => `${prefix}-${Date.now().toString(36).toUpperCase()}${(counter++).toString(36).toUpperCase()}`;
+export const newId = (prefix: string) =>
+  `${prefix}-${Date.now().toString(36).toUpperCase()}${(counter++).toString(36).toUpperCase()}`;
 export const nowIso = () => new Date().toISOString();
 
 /** Typed CRUD for any collection that needs no extra business rules. */
@@ -79,7 +87,8 @@ export function resource<K extends CollectionKey>(key: K) {
   return {
     load: () => loadCollection(key),
     create: (row: T) => mutate((db) => patch([row, ...rows(db)])),
-    update: (id: string, changes: Partial<T>) => mutate((db) => patch(rows(db).map((x) => (x.id === id ? { ...x, ...changes } : x)))),
+    update: (id: string, changes: Partial<T>) =>
+      mutate((db) => patch(rows(db).map((x) => (x.id === id ? { ...x, ...changes } : x)))),
     remove: (id: string) => mutate((db) => patch(rows(db).filter((x) => x.id !== id))),
     replaceAll: (list: T[]) => mutate(() => patch(list)),
   };

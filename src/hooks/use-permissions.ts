@@ -16,7 +16,8 @@ export function usePermissions() {
     return {
       ...actor,
       can: (cap: Capability) => hasCapability(actor, cap),
-      canCi: (action: CrudAction, ci: Pick<CI, "typeId" | "ownerId">) => canOnCi(actor, action, ci.typeId, ci),
+      canCi: (action: CrudAction, ci: Pick<CI, "typeId" | "ownerId">) =>
+        canOnCi(actor, action, ci.typeId, ci),
       canType: (action: CrudAction, typeId: string) => canOnCi(actor, action, typeId),
       canAny: (action: CrudAction) => Object.values(role.permissions).some((p) => p[action]),
     };
