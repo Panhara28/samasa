@@ -1,0 +1,5 @@
+# Commits that only reformat code. GitHub's blame view skips them; locally run:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the codebase with prettier
+544738d10492164b97971b10f25dcd82c9d91456
