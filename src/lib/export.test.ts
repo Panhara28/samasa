@@ -1,0 +1,95 @@
+import Papa from "papaparse";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { downloadCsv, downloadFile } from "./export";
+
+// The tests run in Node, so stand in for the browser parts: a link element and object URLs.
+let link: { href: string; download: string; click: ReturnType<typeof vi.fn> };
+let blobs: Blob[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  blobs = [];
+  link = { href: "", download: "", click: vi.fn() };
+  vi.stubGlobal("document", { createElement: vi.fn(() => link) });
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    blobs.push(blob as Blob);
+    return `blob:test/${blobs.length}`;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("downloadFile", () => {
+  it("downloads the content under the given name, as CSV by default", async () => {
+    downloadFile("cis.csv", "a,b\n1,2");
+    expect(document.createElement).toHaveBeenCalledWith("a");
+    expect(link.download).toBe("cis.csv");
+    expect(link.href).toBe("blob:test/1");
+    expect(link.click).toHaveBeenCalledOnce();
+    expect(blobs[0].type).toBe("text/csv;charset=utf-8");
+    expect(await blobs[0].text()).toBe("a,b\n1,2");
+  });
+
+  it("uses the type it is given", () => {
+    downloadFile("report.json", "{}", "application/json");
+    expect(blobs[0].type).toBe("application/json");
+  });
+
+  it("frees the object URL after a second, not before", () => {
+    downloadFile("cis.csv", "x");
+    vi.advanceTimersByTime(999);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
+  });
+});
+
+describe("downloadCsv", () => {
+  /** Runs downloadCsv and reads the file back as rows. */
+  async function exported(rows: Parameters<typeof downloadCsv>[1]) {
+    downloadCsv("cis.csv", rows);
+    const text = await blobs[0].text();
+    return Papa.parse<Record<string, string>>(text, { header: true }).data;
+  }
+
+  it("writes one row per record, with the keys as the header", async () => {
+    const rows = await exported([
+      { name: "web-01", ip: "10.0.0.1" },
+      { name: "db-01", ip: "10.0.0.2" },
+    ]);
+    expect(rows).toEqual([
+      { name: "web-01", ip: "10.0.0.1" },
+      { name: "db-01", ip: "10.0.0.2" },
+    ]);
+  });
+
+  it("keeps commas, quotes and line breaks inside a cell", async () => {
+    const note = 'Rack 4, "top" shelf\nsecond line';
+    expect((await exported([{ note }]))[0].note).toBe(note);
+  });
+
+  // CSV injection: a spreadsheet runs a cell that starts with these characters as a formula.
+  it.each(["=", "+", "-", "@", "\t", "\r"])(
+    "neutralizes a text cell starting with %j by prefixing a quote",
+    async (start) => {
+      const value = `${start}HYPERLINK("http://evil.invalid","x")`;
+      expect((await exported([{ name: value }]))[0].name).toBe(`'${value}`);
+    },
+  );
+
+  it("leaves safe text alone, including formula characters later in the text", async () => {
+    const values = ["web-01", "a=b", "x-y", "user@example.com", "'quoted"];
+    const rows = await exported(values.map((name) => ({ name })));
+    expect(rows.map((r) => r.name)).toEqual(values);
+  });
+
+  it("leaves numbers, booleans and empty values alone, even negative numbers", async () => {
+    downloadCsv("cis.csv", [{ score: -5, ok: true, owner: null, count: 0 }]);
+    expect(await blobs[0].text()).toBe("score,ok,owner,count\r\n-5,true,,0");
+  });
+});
