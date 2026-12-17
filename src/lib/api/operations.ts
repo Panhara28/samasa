@@ -1,4 +1,11 @@
-import type { CI, ChangeState, DiscoveredDevice, DriftEvent, ReconciliationConflict, ScanRun } from "@/types";
+import type {
+  CI,
+  ChangeState,
+  DiscoveredDevice,
+  DriftEvent,
+  ReconciliationConflict,
+  ScanRun,
+} from "@/types";
 import { updateCi } from "./cis";
 import { ApiError, getActor, getDb, mutate, nowIso, resource } from "./client";
 
@@ -39,11 +46,16 @@ export function nextTicketId(key: "incidents" | "changes" | "problems"): string 
 
 export function decideChange(id: string, state: ChangeState, note: string | null): Promise<void> {
   const actor = getActor();
-  if (!actor.role.capabilities.approve) throw new ApiError(`The ${actor.role.name} role cannot approve changes.`, 403);
+  if (!actor.role.capabilities.approve)
+    throw new ApiError(`The ${actor.role.name} role cannot approve changes.`, 403);
   return changesApi.update(id, { state, decisionNote: note, approverId: actor.user.id });
 }
 
-export function finishScan(scanId: string, run: ScanRun, results: DiscoveredDevice[]): Promise<void> {
+export function finishScan(
+  scanId: string,
+  run: ScanRun,
+  results: DiscoveredDevice[],
+): Promise<void> {
   return mutate((db) => {
     const seen = new Set(results.map((d) => d.hostname));
     return {
@@ -53,26 +65,45 @@ export function finishScan(scanId: string, run: ScanRun, results: DiscoveredDevi
   });
 }
 
-export async function mergeConflict(conflict: ReconciliationConflict, picks: Record<string, "left" | "right">): Promise<void> {
+export async function mergeConflict(
+  conflict: ReconciliationConflict,
+  picks: Record<string, "left" | "right">,
+): Promise<void> {
   const changes: Partial<CI> = {};
   for (const f of conflict.fields) {
     if (picks[f.field] !== "right") continue;
     Object.assign(changes, { [f.field]: f.right });
   }
   if (Object.keys(changes).length) await updateCi(conflict.ciId, changes);
-  await mutate((db) => ({ conflicts: db.conflicts.map((c) => (c.id === conflict.id ? { ...c, status: "Merged" } : c)) }));
+  await mutate((db) => ({
+    conflicts: db.conflicts.map((c) => (c.id === conflict.id ? { ...c, status: "Merged" } : c)),
+  }));
 }
-export const ignoreConflict = (id: string) => mutate((db) => ({ conflicts: db.conflicts.map((c) => (c.id === id ? { ...c, status: "Ignored" } : c)) }));
+export const ignoreConflict = (id: string) =>
+  mutate((db) => ({
+    conflicts: db.conflicts.map((c) => (c.id === id ? { ...c, status: "Ignored" } : c)),
+  }));
 
 /** Accept: the baseline takes the current value. Revert: the CI goes back to the baseline value. */
-export async function resolveDrift(drift: DriftEvent, action: "Accepted" | "Reverted"): Promise<void> {
+export async function resolveDrift(
+  drift: DriftEvent,
+  action: "Accepted" | "Reverted",
+): Promise<void> {
   if (action === "Reverted") {
     const ci = getDb().cis.find((c) => c.id === drift.ciId);
-    const value = typeof ci?.attributes[drift.field] === "number" ? Number(drift.expected) : drift.expected;
+    const value =
+      typeof ci?.attributes[drift.field] === "number" ? Number(drift.expected) : drift.expected;
     await updateCi(drift.ciId, { attributes: { [drift.field]: value } });
   }
   await mutate((db) => ({
     drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
-    baselines: action === "Accepted" ? db.baselines.map((b) => (b.id === drift.baselineId ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual } } : b)) : db.baselines,
+    baselines:
+      action === "Accepted"
+        ? db.baselines.map((b) =>
+            b.id === drift.baselineId
+              ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual } }
+              : b,
+          )
+        : db.baselines,
   }));
 }

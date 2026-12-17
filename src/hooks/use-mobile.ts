@@ -8,5 +8,9 @@ const subscribe = (notify: () => void) => {
 };
 
 export function useIsMobile() {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(QUERY).matches, () => false);
+  return useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(QUERY).matches,
+    () => false,
+  );
 }

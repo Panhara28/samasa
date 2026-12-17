@@ -164,10 +164,10 @@
     z-index: -1;
     background:
       radial-gradient(60% 45% at 78% 42%, var(--page-glow), transparent 70%),
-      radial-gradient(40% 50% at 0% 55%, var(--page-glow), transparent 70%),
-      var(--background);
+      radial-gradient(40% 50% at 0% 55%, var(--page-glow), transparent 70%), var(--background);
   }
-  button:not(:disabled), [role="button"]:not(:disabled) {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
     cursor: pointer;
   }
   :lang(km) {
@@ -184,7 +184,12 @@
   /* Light catching the edges of the sidebar and large panels. */
   .glass-sheen {
     background:
-      linear-gradient(180deg, transparent 30%, color-mix(in oklch, var(--page-glow) 55%, transparent) 62%, transparent 92%),
+      linear-gradient(
+        180deg,
+        transparent 30%,
+        color-mix(in oklch, var(--page-glow) 55%, transparent) 62%,
+        transparent 92%
+      ),
       linear-gradient(165deg, var(--glass-from), var(--glass-to));
   }
 }
@@ -204,7 +209,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after {
+  *,
+  ::before,
+  ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -212,37 +219,80 @@
 }
 
 @media print {
-  body * { visibility: hidden; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; inset: 0 auto auto 0; width: 100%; background: #fff; color: #000; }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    background: #fff;
+    color: #000;
+  }
 }
 
 /* The page makes room for the setup coach: beside it on wide screens, below the content on small ones. */
 @media (min-width: 1280px) {
-  body:has([data-setup-coach="open"]) #main { padding-right: 21.75rem; }
-  [data-setup-coach="open"] { top: 5.25rem; bottom: auto; }
-  body:has([data-setup-coach="open"]) [data-sonner-toaster] { right: 23rem !important; }
+  body:has([data-setup-coach="open"]) #main {
+    padding-right: 21.75rem;
+  }
+  [data-setup-coach="open"] {
+    top: 5.25rem;
+    bottom: auto;
+  }
+  body:has([data-setup-coach="open"]) [data-sonner-toaster] {
+    right: 23rem !important;
+  }
 }
 @media (max-width: 1279px) {
-  body:has([data-setup-coach="open"]) #main { padding-bottom: 55svh; }
-  body:has([data-setup-coach="open"]) [data-sonner-toaster] { top: 5rem !important; bottom: auto !important; }
+  body:has([data-setup-coach="open"]) #main {
+    padding-bottom: 55svh;
+  }
+  body:has([data-setup-coach="open"]) [data-sonner-toaster] {
+    top: 5rem !important;
+    bottom: auto !important;
+  }
 }
 /* While a form is open, the setup coach moves beside it and can still be read, but clicks go to the form. */
-body:has([data-slot="sheet-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]) [data-setup-coach] {
+body:has(
+    [data-slot="sheet-content"],
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"]
+  )
+  [data-setup-coach] {
   z-index: 60;
   right: auto;
   left: 1rem;
   pointer-events: none;
 }
 @media (max-width: 1279px) {
-  body:has([data-slot="sheet-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]) [data-setup-coach] { display: none; }
+  body:has(
+      [data-slot="sheet-content"],
+      [data-slot="dialog-content"],
+      [data-slot="alert-dialog-content"]
+    )
+    [data-setup-coach] {
+    display: none;
+  }
 }
 
 /* Links on the relationship map can be selected to remove them. */
-.links-editable .react-flow__edge { cursor: pointer; }
-.links-editable .react-flow__edge:is(:hover, :focus-visible) .react-flow__edge-path { stroke: var(--destructive); stroke-width: 2.5; }
+.links-editable .react-flow__edge {
+  cursor: pointer;
+}
+.links-editable .react-flow__edge:is(:hover, :focus-visible) .react-flow__edge-path {
+  stroke: var(--destructive);
+  stroke-width: 2.5;
+}
 
 /* Messages would cover the buttons at the bottom of an open side panel, so show them on the left. */
 @media (min-width: 768px) {
-  body:has([data-slot="sheet-content"]) [data-sonner-toaster] { right: auto !important; left: 1rem !important; }
+  body:has([data-slot="sheet-content"]) [data-sonner-toaster] {
+    right: auto !important;
+    left: 1rem !important;
+  }
 }

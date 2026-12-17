@@ -42,7 +42,7 @@ Follow the `feature-workflow` skill:
 
 - [ ] Acceptance criteria are met
 - [ ] Tests added or updated, and all tests pass
-- [ ] `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` are clean
+- [ ] `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test` and `npm run build` are clean
 - [ ] `npm run test:e2e` passes when pages or components changed
 - [ ] Security review done, with no open HIGH or CRITICAL findings
 - [ ] README, the Guide text (`src/lib/guide.ts`) and tutorial pictures updated if a page changed
@@ -52,7 +52,7 @@ Follow the `feature-workflow` skill:
 
 - Install: `npm ci`
 - Dev server: `npm run dev` (http://localhost:3000)
-- Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`
+- Checks: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`
 - E2E: `npm run test:e2e` (Playwright builds and starts the app on port 3100)
 - Format: `npm run format` / `npm run format:check`
 

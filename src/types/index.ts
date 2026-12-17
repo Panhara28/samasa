@@ -25,7 +25,14 @@ export const CI_STATUSES = ["Active", "In Maintenance", "Retired", "Planned"] as
 export type CIStatus = (typeof CI_STATUSES)[number];
 export const ENVIRONMENTS = ["Prod", "UAT", "Dev"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
-export const LIFECYCLE_STAGES = ["Ordered", "In Stock", "Deployed", "Maintenance", "Retired", "Disposed"] as const;
+export const LIFECYCLE_STAGES = [
+  "Ordered",
+  "In Stock",
+  "Deployed",
+  "Maintenance",
+  "Retired",
+  "Disposed",
+] as const;
 export type LifecycleStage = (typeof LIFECYCLE_STAGES)[number];
 export const CI_SOURCES = ["Manual", "Import", "Discovery", "VMware", "AWS", "Azure"] as const;
 export type CISource = (typeof CI_SOURCES)[number];
@@ -53,7 +60,13 @@ export interface CI {
   createdAt: ISODate;
 }
 
-export const RELATION_TYPES = ["runs_on", "connects_to", "uses", "depends_on", "hosted_on"] as const;
+export const RELATION_TYPES = [
+  "runs_on",
+  "connects_to",
+  "uses",
+  "depends_on",
+  "hosted_on",
+] as const;
 export type RelationType = (typeof RELATION_TYPES)[number];
 /** Direction: `sourceId` relies on `targetId` (e.g. app runs_on server). */
 export interface Relationship {
@@ -86,7 +99,14 @@ export interface CrudPermission {
   delete: boolean;
 }
 export type CrudAction = keyof CrudPermission;
-export const CAPABILITIES = ["discovery", "tickets", "approve", "reports", "admin", "governance"] as const;
+export const CAPABILITIES = [
+  "discovery",
+  "tickets",
+  "approve",
+  "reports",
+  "admin",
+  "governance",
+] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export interface Role {
@@ -382,13 +402,46 @@ export interface HaNode {
   lagMs: number;
 }
 
-export interface Objective { id: string; title: string; due: ISODate; done: boolean; ownerId: string }
-export interface AuditSlot { id: string; quarter: string; scope: string; date: ISODate; auditorId: string; status: "Planned" | "In Progress" | "Completed"; accuracy: number | null }
-export interface TrainingTeam { id: string; team: string; course: string; trained: number; total: number }
-export interface PolicyDoc { id: string; title: string; body: string; updatedAt: ISODate; updatedBy: string }
+export interface Objective {
+  id: string;
+  title: string;
+  due: ISODate;
+  done: boolean;
+  ownerId: string;
+}
+export interface AuditSlot {
+  id: string;
+  quarter: string;
+  scope: string;
+  date: ISODate;
+  auditorId: string;
+  status: "Planned" | "In Progress" | "Completed";
+  accuracy: number | null;
+}
+export interface TrainingTeam {
+  id: string;
+  team: string;
+  course: string;
+  trained: number;
+  total: number;
+}
+export interface PolicyDoc {
+  id: string;
+  title: string;
+  body: string;
+  updatedAt: ISODate;
+  updatedBy: string;
+}
 
-export interface SavedView { id: string; name: string; query: string }
-export interface PrecedenceRule { id: string; source: CISource }
+export interface SavedView {
+  id: string;
+  name: string;
+  query: string;
+}
+export interface PrecedenceRule {
+  id: string;
+  source: CISource;
+}
 
 /** One key per collection. Every row has a string `id`, so the service layer stays generic. */
 export interface Database {
@@ -427,4 +480,7 @@ export interface Database {
 export type CollectionKey = keyof Database;
 
 export type ReqPriority = "M" | "S" | "O";
-export interface Requirement { id: string; priority: ReqPriority }
+export interface Requirement {
+  id: string;
+  priority: ReqPriority;
+}

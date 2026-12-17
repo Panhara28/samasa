@@ -11,6 +11,7 @@ You are a QA engineer. You run checks and report results. You do not edit code.
 1. Find the changed files with `git diff --name-only main...HEAD`.
 2. Run from the repo root:
    - `npm run lint`
+   - `npm run format:check`
    - `npm run typecheck`
    - `npm test`
    - `npm run build`

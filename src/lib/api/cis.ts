@@ -11,47 +11,110 @@ function assertAllowed(action: CrudAction, cis: Pick<CI, "typeId" | "ownerId">[]
     throw new ApiError(`The ${actor.role.name} role cannot ${action} this CI.`, 403);
 }
 
-export function auditRow(ci: Pick<CI, "id" | "name" | "tenantId">, action: AuditAction, field: string | null, oldValue: string | null, newValue: string | null): AuditEvent {
-  return { id: newId("AUD"), ciId: ci.id, ciName: ci.name, userId: getActor().user.id, action, field, oldValue, newValue, timestamp: nowIso(), tenantId: ci.tenantId };
+export function auditRow(
+  ci: Pick<CI, "id" | "name" | "tenantId">,
+  action: AuditAction,
+  field: string | null,
+  oldValue: string | null,
+  newValue: string | null,
+): AuditEvent {
+  return {
+    id: newId("AUD"),
+    ciId: ci.id,
+    ciName: ci.name,
+    userId: getActor().user.id,
+    action,
+    field,
+    oldValue,
+    newValue,
+    timestamp: nowIso(),
+    tenantId: ci.tenantId,
+  };
 }
 
 const show = (db: Database, field: string, v: unknown): string =>
-  field === "ownerId" ? (db.users.find((u) => u.id === v)?.name ?? "Unassigned") : v === null || v === undefined || v === "" ? "(empty)" : Array.isArray(v) ? v.join(", ") : String(v);
+  field === "ownerId"
+    ? (db.users.find((u) => u.id === v)?.name ?? "Unassigned")
+    : v === null || v === undefined || v === ""
+      ? "(empty)"
+      : Array.isArray(v)
+        ? v.join(", ")
+        : String(v);
 
 function diff(db: Database, before: CI, after: CI): AuditEvent[] {
   const events: AuditEvent[] = [];
-  const fields = ["name", "status", "environment", "ownerId", "location", "ipAddress", "lifecycleStage", "purchaseDate", "warrantyExpiry", "tenantId", "tags"] as const;
+  const fields = [
+    "name",
+    "status",
+    "environment",
+    "ownerId",
+    "location",
+    "ipAddress",
+    "lifecycleStage",
+    "purchaseDate",
+    "warrantyExpiry",
+    "tenantId",
+    "tags",
+  ] as const;
   for (const f of fields) {
     const [a, b] = [show(db, f, before[f]), show(db, f, after[f])];
     if (a !== b) events.push(auditRow(after, "update", f === "ownerId" ? "owner" : f, a, b));
   }
-  for (const key of new Set([...Object.keys(before.attributes), ...Object.keys(after.attributes)])) {
+  for (const key of new Set([
+    ...Object.keys(before.attributes),
+    ...Object.keys(after.attributes),
+  ])) {
     const [a, b] = [show(db, key, before.attributes[key]), show(db, key, after.attributes[key])];
     if (a !== b) events.push(auditRow(after, "update", key, a, b));
   }
   return events;
 }
 
-const score = (db: Database, ci: CI): CI => ({ ...ci, completenessScore: completeness(ci, db.ciTypes.find((t) => t.id === ci.typeId)) });
+const score = (db: Database, ci: CI): CI => ({
+  ...ci,
+  completenessScore: completeness(
+    ci,
+    db.ciTypes.find((t) => t.id === ci.typeId),
+  ),
+});
 
 export async function createCis(inputs: CiInput[]): Promise<CI[]> {
   assertAllowed("create", inputs);
   const db = getDb();
   let n = Math.max(0, ...db.cis.map((c) => Number(c.id.replace("CI-", "")) || 0));
-  const rows = inputs.map((input) => score(db, { ...input, id: `CI-${String(++n).padStart(4, "0")}`, completenessScore: 0, createdAt: nowIso(), lastSeen: nowIso(), health: input.status === "Active" ? "ok" : "unknown" }));
-  await mutate((d) => ({ cis: [...rows, ...d.cis], audit: [...rows.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit] }));
+  const rows = inputs.map((input) =>
+    score(db, {
+      ...input,
+      id: `CI-${String(++n).padStart(4, "0")}`,
+      completenessScore: 0,
+      createdAt: nowIso(),
+      lastSeen: nowIso(),
+      health: input.status === "Active" ? "ok" : "unknown",
+    }),
+  );
+  await mutate((d) => ({
+    cis: [...rows, ...d.cis],
+    audit: [...rows.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit],
+  }));
   return rows;
 }
 export const createCi = async (input: CiInput) => (await createCis([input]))[0];
 
 export async function updateCis(ids: string[], changes: Partial<CI>): Promise<void> {
   const set = new Set(ids);
-  assertAllowed("edit", getDb().cis.filter((c) => set.has(c.id)));
+  assertAllowed(
+    "edit",
+    getDb().cis.filter((c) => set.has(c.id)),
+  );
   await mutate((db) => {
     const events: AuditEvent[] = [];
     const cis = db.cis.map((ci) => {
       if (!set.has(ci.id)) return ci;
-      const next = score(db, { ...ci, ...changes, attributes: { ...ci.attributes, ...changes.attributes } });
+      const next = score(db, {
+        ...ci,
+        ...changes,
+        attributes: { ...ci.attributes, ...changes.attributes },
+      });
       events.push(...diff(db, ci, next));
       return next;
     });
@@ -64,18 +127,32 @@ export const updateCi = (id: string, changes: Partial<CI>) => updateCis([id], ch
 export async function deleteCis(ids: string[]): Promise<() => Promise<void>> {
   const gone = new Set(ids);
   const before = getDb();
-  assertAllowed("delete", before.cis.filter((c) => gone.has(c.id)));
+  assertAllowed(
+    "delete",
+    before.cis.filter((c) => gone.has(c.id)),
+  );
   const keep = (list: string[]) => list.filter((id) => !gone.has(id));
-  const events = before.cis.filter((c) => gone.has(c.id)).map((ci) => auditRow(ci, "delete", null, ci.name, null));
+  const events = before.cis
+    .filter((c) => gone.has(c.id))
+    .map((ci) => auditRow(ci, "delete", null, ci.name, null));
   await mutate((db) => ({
     cis: db.cis.filter((c) => !gone.has(c.id)),
     relationships: db.relationships.filter((r) => !gone.has(r.sourceId) && !gone.has(r.targetId)),
     incidents: db.incidents.map((x) => ({ ...x, ciIds: keep(x.ciIds) })),
     problems: db.problems.map((x) => ({ ...x, ciIds: keep(x.ciIds) })),
-    changes: db.changes.map((x) => ({ ...x, ciIds: keep(x.ciIds), impactedCiIds: keep(x.impactedCiIds) })),
-    services: db.services.filter((s) => !gone.has(s.ciId)).map((s) => ({ ...s, supportingCiIds: keep(s.supportingCiIds) })),
+    changes: db.changes.map((x) => ({
+      ...x,
+      ciIds: keep(x.ciIds),
+      impactedCiIds: keep(x.impactedCiIds),
+    })),
+    services: db.services
+      .filter((s) => !gone.has(s.ciId))
+      .map((s) => ({ ...s, supportingCiIds: keep(s.supportingCiIds) })),
     licenses: db.licenses.map((l) => ({ ...l, ciIds: keep(l.ciIds) })),
-    vulnerabilities: db.vulnerabilities.map((v) => ({ ...v, affectedCiIds: keep(v.affectedCiIds) })),
+    vulnerabilities: db.vulnerabilities.map((v) => ({
+      ...v,
+      affectedCiIds: keep(v.affectedCiIds),
+    })),
     baselines: db.baselines.filter((b) => !gone.has(b.ciId)),
     drift: db.drift.filter((d) => !gone.has(d.ciId)),
     conflicts: db.conflicts.filter((c) => !gone.has(c.ciId)),
@@ -88,50 +165,134 @@ export async function deleteCis(ids: string[]): Promise<() => Promise<void>> {
 function putBack<T extends { id: string }>(old: T[], now: T[], wanted: (row: T) => boolean): T[] {
   const present = new Set(now.map((x) => x.id));
   const rows = [...now];
-  old.forEach((row, i) => { if (wanted(row) && !present.has(row.id)) rows.splice(Math.min(i, rows.length), 0, row); });
+  old.forEach((row, i) => {
+    if (wanted(row) && !present.has(row.id)) rows.splice(Math.min(i, rows.length), 0, row);
+  });
   return rows;
 }
 
-async function restoreCis(before: Database, gone: Set<string>, events: AuditEvent[]): Promise<void> {
+async function restoreCis(
+  before: Database,
+  gone: Set<string>,
+  events: AuditEvent[],
+): Promise<void> {
   const current = getDb();
-  if (!events.every((e) => current.audit.some((a) => a.id === e.id))) throw new ApiError("The data was reset after this deletion, so it can no longer be undone.", 409);
-  if (current.cis.some((c) => gone.has(c.id))) throw new ApiError("Another CI now uses the same ID, so this deletion can no longer be undone.", 409);
+  if (!events.every((e) => current.audit.some((a) => a.id === e.id)))
+    throw new ApiError(
+      "The data was reset after this deletion, so it can no longer be undone.",
+      409,
+    );
+  if (current.cis.some((c) => gone.has(c.id)))
+    throw new ApiError(
+      "Another CI now uses the same ID, so this deletion can no longer be undone.",
+      409,
+    );
   await mutate((db) => {
     const cis = putBack(before.cis, db.cis, (c) => gone.has(c.id));
     const alive = new Set(cis.map((c) => c.id));
     const serviceIds = new Set(before.services.filter((s) => gone.has(s.ciId)).map((s) => s.id));
     // Re-attach only the restored CIs, so edits made to these records since the deletion are kept.
-    const relink = (id: string, old: { id: string }[], read: (row: never) => string[], list: string[]) => {
+    const relink = (
+      id: string,
+      old: { id: string }[],
+      read: (row: never) => string[],
+      list: string[],
+    ) => {
       const row = old.find((x) => x.id === id);
-      return row ? [...list, ...read(row as never).filter((x) => gone.has(x) && !list.includes(x))] : list;
+      return row
+        ? [...list, ...read(row as never).filter((x) => gone.has(x) && !list.includes(x))]
+        : list;
     };
     return {
       cis,
-      relationships: putBack(before.relationships, db.relationships, (r) => (gone.has(r.sourceId) || gone.has(r.targetId)) && alive.has(r.sourceId) && alive.has(r.targetId)),
-      incidents: db.incidents.map((x) => ({ ...x, ciIds: relink(x.id, before.incidents, (r: typeof x) => r.ciIds, x.ciIds) })),
-      problems: db.problems.map((x) => ({ ...x, ciIds: relink(x.id, before.problems, (r: typeof x) => r.ciIds, x.ciIds) })),
-      changes: db.changes.map((x) => ({ ...x, ciIds: relink(x.id, before.changes, (r: typeof x) => r.ciIds, x.ciIds), impactedCiIds: relink(x.id, before.changes, (r: typeof x) => r.impactedCiIds, x.impactedCiIds) })),
-      services: putBack(before.services, db.services, (s) => serviceIds.has(s.id)).map((s) => ({ ...s, supportingCiIds: relink(s.id, before.services, (r: typeof s) => r.supportingCiIds, s.supportingCiIds).filter((id) => alive.has(id)) })),
-      licenses: db.licenses.map((x) => ({ ...x, ciIds: relink(x.id, before.licenses, (r: typeof x) => r.ciIds, x.ciIds) })),
-      vulnerabilities: db.vulnerabilities.map((x) => ({ ...x, affectedCiIds: relink(x.id, before.vulnerabilities, (r: typeof x) => r.affectedCiIds, x.affectedCiIds) })),
+      relationships: putBack(
+        before.relationships,
+        db.relationships,
+        (r) =>
+          (gone.has(r.sourceId) || gone.has(r.targetId)) &&
+          alive.has(r.sourceId) &&
+          alive.has(r.targetId),
+      ),
+      incidents: db.incidents.map((x) => ({
+        ...x,
+        ciIds: relink(x.id, before.incidents, (r: typeof x) => r.ciIds, x.ciIds),
+      })),
+      problems: db.problems.map((x) => ({
+        ...x,
+        ciIds: relink(x.id, before.problems, (r: typeof x) => r.ciIds, x.ciIds),
+      })),
+      changes: db.changes.map((x) => ({
+        ...x,
+        ciIds: relink(x.id, before.changes, (r: typeof x) => r.ciIds, x.ciIds),
+        impactedCiIds: relink(
+          x.id,
+          before.changes,
+          (r: typeof x) => r.impactedCiIds,
+          x.impactedCiIds,
+        ),
+      })),
+      services: putBack(before.services, db.services, (s) => serviceIds.has(s.id)).map((s) => ({
+        ...s,
+        supportingCiIds: relink(
+          s.id,
+          before.services,
+          (r: typeof s) => r.supportingCiIds,
+          s.supportingCiIds,
+        ).filter((id) => alive.has(id)),
+      })),
+      licenses: db.licenses.map((x) => ({
+        ...x,
+        ciIds: relink(x.id, before.licenses, (r: typeof x) => r.ciIds, x.ciIds),
+      })),
+      vulnerabilities: db.vulnerabilities.map((x) => ({
+        ...x,
+        affectedCiIds: relink(
+          x.id,
+          before.vulnerabilities,
+          (r: typeof x) => r.affectedCiIds,
+          x.affectedCiIds,
+        ),
+      })),
       baselines: putBack(before.baselines, db.baselines, (x) => gone.has(x.ciId)),
       drift: putBack(before.drift, db.drift, (x) => gone.has(x.ciId)),
       conflicts: putBack(before.conflicts, db.conflicts, (x) => gone.has(x.ciId)),
-      audit: [...before.cis.filter((c) => gone.has(c.id)).map((ci) => auditRow(ci, "create", "restored", null, ci.name)), ...db.audit],
+      audit: [
+        ...before.cis
+          .filter((c) => gone.has(c.id))
+          .map((ci) => auditRow(ci, "create", "restored", null, ci.name)),
+        ...db.audit,
+      ],
     };
   });
 }
 
-export async function addRelationship(sourceId: string, targetId: string, type: RelationType): Promise<void> {
+export async function addRelationship(
+  sourceId: string,
+  targetId: string,
+  type: RelationType,
+): Promise<void> {
   const db = getDb();
   const source = db.cis.find((c) => c.id === sourceId);
   const target = db.cis.find((c) => c.id === targetId);
-  if (!source || !target || source.id === target.id) throw new ApiError("Pick two different CIs.", 400);
+  if (!source || !target || source.id === target.id)
+    throw new ApiError("Pick two different CIs.", 400);
   assertAllowed("edit", [source]);
-  if (db.relationships.some((r) => r.sourceId === sourceId && r.targetId === targetId && r.type === type)) throw new ApiError("That relationship already exists.", 409);
+  if (
+    db.relationships.some(
+      (r) => r.sourceId === sourceId && r.targetId === targetId && r.type === type,
+    )
+  )
+    throw new ApiError("That relationship already exists.", 409);
   await mutate((d) => ({
-    relationships: [...d.relationships, { id: newId("REL"), sourceId, targetId, type, tenantId: source.tenantId }],
-    services: d.services.map((s) => (s.ciId === sourceId && !s.supportingCiIds.includes(targetId) ? { ...s, supportingCiIds: [...s.supportingCiIds, targetId] } : s)),
+    relationships: [
+      ...d.relationships,
+      { id: newId("REL"), sourceId, targetId, type, tenantId: source.tenantId },
+    ],
+    services: d.services.map((s) =>
+      s.ciId === sourceId && !s.supportingCiIds.includes(targetId)
+        ? { ...s, supportingCiIds: [...s.supportingCiIds, targetId] }
+        : s,
+    ),
     audit: [auditRow(source, "relate", type, null, target.name), ...d.audit],
   }));
 }
@@ -145,7 +306,11 @@ export async function removeRelationship(id: string): Promise<void> {
   assertAllowed("edit", [source]);
   await mutate((d) => ({
     relationships: d.relationships.filter((r) => r.id !== id),
-    services: d.services.map((s) => (s.ciId === source.id ? { ...s, supportingCiIds: s.supportingCiIds.filter((x) => x !== rel.targetId) } : s)),
+    services: d.services.map((s) =>
+      s.ciId === source.id
+        ? { ...s, supportingCiIds: s.supportingCiIds.filter((x) => x !== rel.targetId) }
+        : s,
+    ),
     audit: [auditRow(source, "relate", rel.type, target?.name ?? rel.targetId, null), ...d.audit],
   }));
 }
