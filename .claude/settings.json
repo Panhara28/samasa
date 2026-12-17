@@ -30,7 +30,6 @@
       "Bash(gh pr create *)",
       "Bash(git push *)",
       "Bash(npx shadcn *)",
-      "Bash(npx *)",
       "Bash(npm install *)",
       "Bash(npm i *)",
       "Bash(npm uninstall *)",
