@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { createSeed } from "@/lib/mock/seed";
+import type { CI, CIType, Relationship } from "@/types";
+import { analyseImpact, completeness, cvssLabel, missingFields, riskLabel, walk } from "./domain";
+
+const db = createSeed(new Date("2026-01-01T00:00:00Z"));
+
+const serverType: CIType = {
+  id: "t-server",
+  name: "Server",
+  icon: "server",
+  category: "Hardware",
+  description: "",
+  attributes: [{ key: "cpu", label: "CPU", type: "text", required: false }],
+};
+
+function makeCi(overrides: Partial<CI> = {}): CI {
+  return {
+    ...db.cis[0],
+    id: "ci-test",
+    typeId: serverType.id,
+    ownerId: "u1",
+    location: "DC1",
+    ipAddress: "10.0.0.1",
+    purchaseDate: "2025-01-01",
+    warrantyExpiry: "2028-01-01",
+    attributes: { cpu: "8 cores" },
+    ...overrides,
+  };
+}
+
+const rel = (id: string, sourceId: string, targetId: string): Relationship => ({
+  id,
+  sourceId,
+  targetId,
+  type: "depends_on",
+  tenantId: "t1",
+});
+
+describe("missingFields / completeness", () => {
+  it("is 100% when every base field and attribute is filled", () => {
+    const ci = makeCi();
+    expect(missingFields(ci, serverType)).toEqual([]);
+    expect(completeness(ci, serverType)).toBe(100);
+  });
+
+  it("lists missing base fields and attributes by label", () => {
+    const ci = makeCi({ ownerId: null, ipAddress: "", attributes: {} });
+    expect(missingFields(ci, serverType)).toEqual(["Owner", "IP address", "CPU"]);
+    expect(completeness(ci, serverType)).toBe(50);
+  });
+
+  it("does not require an IP address for licenses", () => {
+    const license = { ...serverType, category: "License", attributes: [] } as CIType;
+    expect(missingFields(makeCi({ ipAddress: "" }), license)).not.toContain("IP address");
+  });
+});
+
+describe("walk", () => {
+  // app -> db -> storage
+  const rels = [rel("r1", "app", "db"), rel("r2", "db", "storage")];
+
+  it("finds what a CI depends on (downstream)", () => {
+    expect(walk(["app"], rels, "downstream", 5).map((n) => [n.id, n.depth])).toEqual([
+      ["db", 1],
+      ["storage", 2],
+    ]);
+  });
+
+  it("finds what depends on a CI (upstream)", () => {
+    expect(walk(["storage"], rels, "upstream", 5).map((n) => n.id)).toEqual(["db", "app"]);
+  });
+
+  it("stops at maxDepth and does not loop on cycles", () => {
+    const cyclic = [...rels, rel("r3", "storage", "app")];
+    expect(walk(["app"], cyclic, "downstream", 1).map((n) => n.id)).toEqual(["db"]);
+    expect(walk(["app"], cyclic, "both", 10)).toHaveLength(2);
+  });
+});
+
+describe("analyseImpact", () => {
+  it("scores zero when no CI is selected", () => {
+    expect(analyseImpact([], db.cis, db.relationships, db.services, "Emergency").riskScore).toBe(0);
+  });
+
+  it("keeps the risk score within 0-100 on the seed data", () => {
+    for (const ci of db.cis.slice(0, 25)) {
+      const { riskScore } = analyseImpact(
+        [ci.id],
+        db.cis,
+        db.relationships,
+        db.services,
+        "Emergency",
+      );
+      expect(riskScore).toBeGreaterThanOrEqual(0);
+      expect(riskScore).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
+describe("labels", () => {
+  it.each([
+    [70, "High"],
+    [40, "Medium"],
+    [39, "Low"],
+  ])("riskLabel(%i) = %s", (score, label) => expect(riskLabel(score)).toBe(label));
+
+  it.each([
+    [9, "Critical"],
+    [7, "High"],
+    [4, "Medium"],
+    [3.9, "Low"],
+  ])("cvssLabel(%f) = %s", (score, label) => expect(cvssLabel(score)).toBe(label));
+});

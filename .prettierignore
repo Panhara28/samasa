@@ -1,0 +1,12 @@
+package-lock.json
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+public/
+.claude/
+.github/
+CLAUDE.md
+AGENTS.md
+next-env.d.ts
