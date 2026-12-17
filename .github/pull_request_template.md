@@ -23,8 +23,8 @@ Verdict: PASS / PASS WITH NOTES / BLOCK
 
 ## Deployment notes
 - [ ] New environment variables (added to `.env.example`):
-- [ ] Database migration:
-- [ ] Manual steps on the servers:
+- [ ] Guide pictures retaken (`public/guide`, `src/lib/guide-shots.json`):
+- [ ] Manual steps:
 - [ ] Rollback plan:
 
 ## Definition of Done
