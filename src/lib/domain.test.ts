@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
 import type { CI, CIType, Relationship } from "@/types";
-import { analyseImpact, completeness, cvssLabel, missingFields, riskLabel, walk } from "./domain";
+import {
+  analyseImpact,
+  completeness,
+  cvssLabel,
+  isStale,
+  missingFields,
+  riskLabel,
+  STALE_DAYS,
+  walk,
+} from "./domain";
 
 const db = createSeed(new Date("2026-01-01T00:00:00Z"));
 
@@ -53,6 +62,42 @@ describe("missingFields / completeness", () => {
   it("does not require an IP address for licenses", () => {
     const license = { ...serverType, category: "License", attributes: [] } as CIType;
     expect(missingFields(makeCi({ ipAddress: "" }), license)).not.toContain("IP address");
+  });
+});
+
+describe("isStale", () => {
+  const NOW = new Date("2026-06-15T12:00:00Z");
+  const DAY = 24 * 60 * 60 * 1000;
+  const seenAgo = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is false for a CI seen recently", () => {
+    expect(isStale(makeCi({ status: "Active", lastSeen: seenAgo(DAY) }))).toBe(false);
+  });
+
+  it("becomes true only after more than STALE_DAYS full days", () => {
+    expect(isStale(makeCi({ status: "Active", lastSeen: seenAgo(STALE_DAYS * DAY) }))).toBe(false);
+    expect(
+      isStale(makeCi({ status: "Active", lastSeen: seenAgo((STALE_DAYS + 1) * DAY - 1) })),
+    ).toBe(false);
+    expect(isStale(makeCi({ status: "Active", lastSeen: seenAgo((STALE_DAYS + 1) * DAY) }))).toBe(
+      true,
+    );
+  });
+
+  it("applies to CIs in maintenance", () => {
+    expect(isStale(makeCi({ status: "In Maintenance", lastSeen: seenAgo(90 * DAY) }))).toBe(true);
+  });
+
+  it.each(["Retired", "Planned"] as const)("is never true for %s CIs", (status) => {
+    expect(isStale(makeCi({ status, lastSeen: seenAgo(365 * DAY) }))).toBe(false);
   });
 });
 
