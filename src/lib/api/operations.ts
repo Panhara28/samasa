@@ -7,7 +7,7 @@ import type {
   ScanRun,
 } from "@/types";
 import { updateCi } from "./cis";
-import { ApiError, getActor, getDb, mutate, nowIso, resource } from "./client";
+import { actorIn, ApiError, getDb, mutate, nowIso, resource } from "./client";
 
 export const ciTypesApi = resource("ciTypes");
 export const incidentsApi = resource("incidents");
@@ -44,11 +44,22 @@ export function nextTicketId(key: "incidents" | "changes" | "problems"): string 
   return `${prefix}-${Math.max(floor, ...ids.map((id) => Number(id.split("-")[1]) || 0)) + 1}`;
 }
 
-export function decideChange(id: string, state: ChangeState, note: string | null): Promise<void> {
-  const actor = getActor();
-  if (!actor.role.capabilities.approve)
-    throw new ApiError(`The ${actor.role.name} role cannot approve changes.`, 403);
-  return changesApi.update(id, { state, decisionNote: note, approverId: actor.user.id });
+/** Approve or reject a change. The check runs inside the write, so a replay checks again. */
+export async function decideChange(
+  id: string,
+  state: ChangeState,
+  note: string | null,
+): Promise<void> {
+  return mutate((db) => {
+    const actor = actorIn(db);
+    if (!actor.role.capabilities.approve)
+      throw new ApiError(`The ${actor.role.name} role cannot approve changes.`, 403);
+    return {
+      changes: db.changes.map((c) =>
+        c.id === id ? { ...c, state, decisionNote: note, approverId: actor.user.id } : c,
+      ),
+    };
+  });
 }
 
 export function finishScan(

@@ -25,12 +25,14 @@ async function network(): Promise<void> {
 
 export const getDb = () => useDb.getState().db;
 
-export function getActor(): Actor {
-  const db = getDb();
+/** The signed-in user and role as `db` has them. Checks inside a write pass the data it runs on. */
+export function actorIn(db: Database): Actor {
   const user = db.users.find((u) => u.id === useSession.getState().userId) ?? db.users[0];
   const role = db.roles.find((r) => r.id === user.roleId) ?? db.roles[0];
   return { user, role };
 }
+
+export const getActor = (): Actor => actorIn(getDb());
 
 /** Load a collection. Replace the body with `fetch("/api/<key>")` when a backend exists. */
 export async function loadCollection(key: CollectionKey): Promise<void> {
@@ -56,6 +58,8 @@ interface Write {
   apply: Apply;
   used: Map<string, string[]>;
   ok: boolean;
+  /** Set when a replay dropped this write because its permission check now says no. */
+  refused?: ApiError;
 }
 
 /** Writes since the oldest one still waiting for the server, oldest first. */
@@ -133,19 +137,39 @@ export async function mutate(apply: Apply): Promise<void> {
   setDb(after);
   try {
     await network();
+    if (write.refused) throw write.refused;
     write.ok = true;
   } catch (error) {
+    // Dropped by a replay: it is no longer in the data, so report why and change nothing.
+    if (write.refused) throw write.refused;
     const rest = writes.filter((w) => w !== write);
     let replayed: Database | null = null;
     if (writes.includes(write) && getDb() === lastSet && base) {
+      const refused = new Map<Write, ApiError>();
       try {
-        replayed = rest.reduce((db, w) => run(w, db), base);
+        replayed = rest.reduce((db, w) => {
+          try {
+            return run(w, db);
+          } catch (e) {
+            // A permission check inside the write said no, now that the failed write is gone:
+            // drop it, as the server would have.
+            if (e instanceof ApiError && e.status === 403) {
+              refused.set(w, e);
+              return db;
+            }
+            throw e;
+          }
+        }, base);
       } catch {
         replayed = null; // a write that can't run again: undo by rows instead
       }
+      if (replayed) {
+        // Only now: if the replay gave up, these writes were never dropped.
+        for (const [w, e] of refused) w.refused = e;
+        writes = rest.filter((w) => !refused.has(w));
+      }
     }
     if (replayed) {
-      writes = rest;
       setDb(replayed);
     } else {
       writes = []; // the base is out of date, so nothing pending can be replayed

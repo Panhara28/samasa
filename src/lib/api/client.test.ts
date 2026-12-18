@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
 import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
-import type { CI, CrudPermission, Database } from "@/types";
+import type { CI, CrudPermission, Database, Role } from "@/types";
 import { auditRow } from "./cis";
 import { ApiError, getDb, mutate, resource } from "./client";
 
@@ -19,7 +19,7 @@ const network = {
 
 beforeEach(() => {
   useDb.setState({ db: createSeed(NOW) });
-  useSession.setState({ latency: false, simulateErrors: true });
+  useSession.setState({ latency: false, simulateErrors: true, userId: "U-01" });
 });
 
 afterEach(() => {
@@ -369,6 +369,203 @@ describe("rollback when writes overlap (replay)", () => {
     );
     const created = getDb().cis.find((c) => c.name === "replay-score");
     expect(created?.completenessScore).toBe(expected);
+  });
+
+  describe("permission checks run again on replay", () => {
+    /** Sign in as someone whose role is `roleId`, and give that role `changes` directly. */
+    function signInAs(roleId: string, changes: (r: Role) => Partial<Role>) {
+      const u = getDb().users.find((x) => x.roleId === roleId && x.active)!;
+      useSession.setState({ userId: u.id });
+      useDb.setState((s) => ({
+        db: {
+          ...s.db,
+          roles: s.db.roles.map((r) => (r.id === roleId ? { ...r, ...changes(r) } : r)),
+        },
+      }));
+      return u;
+    }
+    const grant = (roleId: string, changes: (r: Role) => Partial<Role>) =>
+      mutate((db) => ({
+        roles: db.roles.map((r) => (r.id === roleId ? { ...r, ...changes(r) } : r)),
+      }));
+
+    it("drops a delete that only a failed permission grant allowed", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      const deny = (r: Role) => ({
+        ownOnly: false,
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: false },
+        },
+      });
+      const allow = (r: Role) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: true },
+        },
+      });
+      signInAs("readonly", deny);
+      await expect(deleteCis([ci.id])).rejects.toMatchObject({ status: 403 });
+      const [granted, deleted] = await overlapping(
+        [true, () => grant("readonly", allow)],
+        [false, () => deleteCis([ci.id]).then(() => undefined)],
+      );
+      expect(granted).toMatchObject(NETWORK_ERROR);
+      // It was still waiting for the server, so the page hears the real reason, not success.
+      expect(deleted).toMatchObject({ status: 403 });
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
+      expect(getDb().audit.some((a) => a.ciId === ci.id && a.action === "delete")).toBe(false);
+    });
+
+    it("drops a change approval that only a failed capability grant allowed", async () => {
+      const { decideChange } = await import("./operations");
+      const change = getDb().changes[0];
+      signInAs("helpdesk", (r) => ({ capabilities: { ...r.capabilities, approve: false } }));
+      await overlapping(
+        [
+          true,
+          () => grant("helpdesk", (r) => ({ capabilities: { ...r.capabilities, approve: true } })),
+        ],
+        [false, () => decideChange(change.id, "Rejected", "meanwhile")],
+      );
+      expect(getDb().changes.find((c) => c.id === change.id)).toEqual(change);
+    });
+
+    it("leaves the data alone when a dropped write's own round trip fails too", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      const deny = (r: Role) => ({
+        ownOnly: false,
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: false },
+        },
+      });
+      const allow = (r: Role) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: true },
+        },
+      });
+      signInAs("readonly", deny);
+      const incident = getDb().incidents[0];
+      const random = vi.spyOn(Math, "random");
+      random.mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValueOnce(0.99);
+      const grantP = grant("readonly", allow).catch((e: unknown) => e);
+      const deleteP = deleteCis([ci.id]).catch((e: unknown) => e);
+      // Another write, made while both wait, that must survive both failures.
+      const editP = mutate((db) => ({
+        incidents: db.incidents.map((x) => (x.id === incident.id ? { ...x, title: "Kept" } : x)),
+      })).catch((e: unknown) => e);
+      const [granted, deleted, edited] = await Promise.all([grantP, deleteP, editP]);
+      expect(granted).toMatchObject(NETWORK_ERROR);
+      expect(deleted).toMatchObject({ status: 403 });
+      expect(edited).toBeUndefined();
+      expect(getDb().incidents.find((x) => x.id === incident.id)?.title).toBe("Kept");
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
+    });
+
+    it("doesn't report a refusal when the replay gave up and the write stayed", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      const deny = (r: Role) => ({
+        ownOnly: false,
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: false },
+        },
+      });
+      const allow = (r: Role) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: true },
+        },
+      });
+      signInAs("readonly", deny);
+      let runs = 0;
+      const [granted, deleted] = await overlapping(
+        [true, () => grant("readonly", allow)],
+        [false, () => deleteCis([ci.id]).then(() => undefined)],
+        [
+          false,
+          () =>
+            mutate((db) => {
+              if (++runs > 1) throw new Error("can't run twice");
+              return { users: [...db.users] };
+            }),
+        ],
+      );
+      expect(granted).toMatchObject(NETWORK_ERROR);
+      // The replay gave up and undid only the failed grant, by rows. The delete stayed in the data,
+      // so it must report success, not a refusal.
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
+      expect(deleted).toBeUndefined();
+    });
+
+    it("refuses Undo of a delete for a role that may not create the CI", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      network.succeed();
+      const undo = await deleteCis([ci.id]);
+      signInAs("readonly", (r) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], create: false },
+        },
+      }));
+      await expect(undo()).rejects.toMatchObject({ status: 403 });
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
+    });
+
+    it("keeps a write the role was allowed to do anyway", async () => {
+      const { updateCi } = await import("./cis");
+      const ci = getDb().cis[0];
+      await overlapping(
+        [true, () => users().update("U-02", { team: "Failed" })],
+        [false, () => updateCi(ci.id, { location: "Moved meanwhile" })],
+      );
+      expect(getDb().cis.find((c) => c.id === ci.id)?.location).toBe("Moved meanwhile");
+    });
+  });
+
+  describe("deleteCis undo after a replay", () => {
+    it("restores the CI as it really was, not with a failed edit", async () => {
+      const { deleteCis, updateCi } = await import("./cis");
+      const ci = getDb().cis[0];
+      const other = getDb().tenants.find((t) => t.id !== ci.tenantId)!;
+      let undo: () => Promise<void> = async () => {};
+      await overlapping(
+        [true, () => updateCi(ci.id, { tenantId: other.id, location: "Failed move" })],
+        [
+          false,
+          async () => {
+            undo = await deleteCis([ci.id]);
+          },
+        ],
+      );
+      const deleted = getDb().audit.find((a) => a.ciId === ci.id && a.action === "delete");
+      expect(deleted?.oldValue).toBe(ci.name);
+      network.succeed();
+      await undo();
+      const back = getDb().cis.find((c) => c.id === ci.id);
+      expect(back?.tenantId).toBe(ci.tenantId);
+      expect(back?.location).toBe(ci.location);
+    });
+
+    it("undoes a plain delete, relationships included", async () => {
+      const { deleteCis } = await import("./cis");
+      const rel = getDb().relationships[0];
+      const before = getDb();
+      network.succeed();
+      const undo = await deleteCis([rel.sourceId]);
+      expect(getDb().cis.some((c) => c.id === rel.sourceId)).toBe(false);
+      await undo();
+      expect(getDb().cis.find((c) => c.id === rel.sourceId)).toEqual(
+        before.cis.find((c) => c.id === rel.sourceId),
+      );
+      expect(getDb().relationships.some((r) => r.id === rel.id)).toBe(true);
+    });
   });
 
   it("ignores a failed write once the data was replaced some other way (start empty)", async () => {

@@ -1,12 +1,16 @@
 import { completeness } from "@/lib/domain";
 import { canOnCi } from "@/lib/rbac";
 import type { AuditAction, AuditEvent, CI, CrudAction, Database, RelationType } from "@/types";
-import { ApiError, getActor, getDb, mutate, newId, nowIso } from "./client";
+import { actorIn, ApiError, getActor, getDb, mutate, newId, nowIso } from "./client";
 
 export type CiInput = Omit<CI, "id" | "completenessScore" | "createdAt" | "health" | "lastSeen">;
 
-function assertAllowed(action: CrudAction, cis: Pick<CI, "typeId" | "ownerId">[]) {
-  const actor = getActor();
+/**
+ * Refuse with 403 unless the signed-in role may do this to every CI. Call it inside the write, with the
+ * data the write runs on, so a replay checks again without any write that failed.
+ */
+function assertAllowed(db: Database, action: CrudAction, cis: Pick<CI, "typeId" | "ownerId">[]) {
+  const actor = actorIn(db);
   if (cis.some((ci) => !canOnCi(actor, action, ci.typeId, action === "create" ? undefined : ci)))
     throw new ApiError(`The ${actor.role.name} role cannot ${action} this CI.`, 403);
 }
@@ -79,7 +83,7 @@ const score = (db: Database, ci: CI): CI => ({
 });
 
 export async function createCis(inputs: CiInput[]): Promise<CI[]> {
-  assertAllowed("create", inputs);
+  assertAllowed(getDb(), "create", inputs); // fail fast, before ids are picked
   const db = getDb();
   let n = Math.max(0, ...db.cis.map((c) => Number(c.id.replace("CI-", "")) || 0));
   const rows = inputs.map((input) =>
@@ -93,21 +97,25 @@ export async function createCis(inputs: CiInput[]): Promise<CI[]> {
     }),
   );
   // Score again inside the write, so a replay scores against the CI types it finally sees.
-  await mutate((d) => ({
-    cis: [...rows.map((ci) => score(d, ci)), ...d.cis],
-    audit: [...rows.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit],
-  }));
+  await mutate((d) => {
+    assertAllowed(d, "create", inputs);
+    return {
+      cis: [...rows.map((ci) => score(d, ci)), ...d.cis],
+      audit: [...rows.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit],
+    };
+  });
   return rows;
 }
 export const createCi = async (input: CiInput) => (await createCis([input]))[0];
 
 export async function updateCis(ids: string[], changes: Partial<CI>): Promise<void> {
   const set = new Set(ids);
-  assertAllowed(
-    "edit",
-    getDb().cis.filter((c) => set.has(c.id)),
-  );
   await mutate((db) => {
+    assertAllowed(
+      db,
+      "edit",
+      db.cis.filter((c) => set.has(c.id)),
+    );
     const events: AuditEvent[] = [];
     const cis = db.cis.map((ci) => {
       if (!set.has(ci.id)) return ci;
@@ -127,38 +135,39 @@ export const updateCi = (id: string, changes: Partial<CI>) => updateCis([id], ch
 /** Delete CIs and everything that points at them. Resolves to a function that puts it all back. */
 export async function deleteCis(ids: string[]): Promise<() => Promise<void>> {
   const gone = new Set(ids);
-  const before = getDb();
-  assertAllowed(
-    "delete",
-    before.cis.filter((c) => gone.has(c.id)),
-  );
   const keep = (list: string[]) => list.filter((id) => !gone.has(id));
-  const events = before.cis
-    .filter((c) => gone.has(c.id))
-    .map((ci) => auditRow(ci, "delete", null, ci.name, null));
-  await mutate((db) => ({
-    cis: db.cis.filter((c) => !gone.has(c.id)),
-    relationships: db.relationships.filter((r) => !gone.has(r.sourceId) && !gone.has(r.targetId)),
-    incidents: db.incidents.map((x) => ({ ...x, ciIds: keep(x.ciIds) })),
-    problems: db.problems.map((x) => ({ ...x, ciIds: keep(x.ciIds) })),
-    changes: db.changes.map((x) => ({
-      ...x,
-      ciIds: keep(x.ciIds),
-      impactedCiIds: keep(x.impactedCiIds),
-    })),
-    services: db.services
-      .filter((s) => !gone.has(s.ciId))
-      .map((s) => ({ ...s, supportingCiIds: keep(s.supportingCiIds) })),
-    licenses: db.licenses.map((l) => ({ ...l, ciIds: keep(l.ciIds) })),
-    vulnerabilities: db.vulnerabilities.map((v) => ({
-      ...v,
-      affectedCiIds: keep(v.affectedCiIds),
-    })),
-    baselines: db.baselines.filter((b) => !gone.has(b.ciId)),
-    drift: db.drift.filter((d) => !gone.has(d.ciId)),
-    conflicts: db.conflicts.filter((c) => !gone.has(c.ciId)),
-    audit: [...events, ...db.audit],
-  }));
+  // What Undo restores. Set inside the write, so a replay leaves the data the delete really removed.
+  let before = getDb();
+  let events: AuditEvent[] = [];
+  await mutate((db) => {
+    const doomed = db.cis.filter((c) => gone.has(c.id));
+    assertAllowed(db, "delete", doomed);
+    before = db;
+    events = doomed.map((ci) => auditRow(ci, "delete", null, ci.name, null));
+    return {
+      cis: db.cis.filter((c) => !gone.has(c.id)),
+      relationships: db.relationships.filter((r) => !gone.has(r.sourceId) && !gone.has(r.targetId)),
+      incidents: db.incidents.map((x) => ({ ...x, ciIds: keep(x.ciIds) })),
+      problems: db.problems.map((x) => ({ ...x, ciIds: keep(x.ciIds) })),
+      changes: db.changes.map((x) => ({
+        ...x,
+        ciIds: keep(x.ciIds),
+        impactedCiIds: keep(x.impactedCiIds),
+      })),
+      services: db.services
+        .filter((s) => !gone.has(s.ciId))
+        .map((s) => ({ ...s, supportingCiIds: keep(s.supportingCiIds) })),
+      licenses: db.licenses.map((l) => ({ ...l, ciIds: keep(l.ciIds) })),
+      vulnerabilities: db.vulnerabilities.map((v) => ({
+        ...v,
+        affectedCiIds: keep(v.affectedCiIds),
+      })),
+      baselines: db.baselines.filter((b) => !gone.has(b.ciId)),
+      drift: db.drift.filter((d) => !gone.has(d.ciId)),
+      conflicts: db.conflicts.filter((c) => !gone.has(c.ciId)),
+      audit: [...events, ...db.audit],
+    };
+  });
   return () => restoreCis(before, gone, events);
 }
 
@@ -189,6 +198,12 @@ async function restoreCis(
       409,
     );
   await mutate((db) => {
+    // Undo creates the CIs again, so it needs the right to create them.
+    assertAllowed(
+      db,
+      "create",
+      before.cis.filter((c) => gone.has(c.id)),
+    );
     const cis = putBack(before.cis, db.cis, (c) => gone.has(c.id));
     const alive = new Set(cis.map((c) => c.id));
     const serviceIds = new Set(before.services.filter((s) => gone.has(s.ciId)).map((s) => s.id));
@@ -277,25 +292,28 @@ export async function addRelationship(
   const target = db.cis.find((c) => c.id === targetId);
   if (!source || !target || source.id === target.id)
     throw new ApiError("Pick two different CIs.", 400);
-  assertAllowed("edit", [source]);
+  assertAllowed(db, "edit", [source]); // fail fast with the right message
   if (
     db.relationships.some(
       (r) => r.sourceId === sourceId && r.targetId === targetId && r.type === type,
     )
   )
     throw new ApiError("That relationship already exists.", 409);
-  await mutate((d) => ({
-    relationships: [
-      ...d.relationships,
-      { id: newId("REL"), sourceId, targetId, type, tenantId: source.tenantId },
-    ],
-    services: d.services.map((s) =>
-      s.ciId === sourceId && !s.supportingCiIds.includes(targetId)
-        ? { ...s, supportingCiIds: [...s.supportingCiIds, targetId] }
-        : s,
-    ),
-    audit: [auditRow(source, "relate", type, null, target.name), ...d.audit],
-  }));
+  await mutate((d) => {
+    assertAllowed(d, "edit", [d.cis.find((c) => c.id === sourceId) ?? source]);
+    return {
+      relationships: [
+        ...d.relationships,
+        { id: newId("REL"), sourceId, targetId, type, tenantId: source.tenantId },
+      ],
+      services: d.services.map((s) =>
+        s.ciId === sourceId && !s.supportingCiIds.includes(targetId)
+          ? { ...s, supportingCiIds: [...s.supportingCiIds, targetId] }
+          : s,
+      ),
+      audit: [auditRow(source, "relate", type, null, target.name), ...d.audit],
+    };
+  });
 }
 
 export async function removeRelationship(id: string): Promise<void> {
@@ -304,14 +322,16 @@ export async function removeRelationship(id: string): Promise<void> {
   const source = db.cis.find((c) => c.id === rel?.sourceId);
   const target = db.cis.find((c) => c.id === rel?.targetId);
   if (!rel || !source) return;
-  assertAllowed("edit", [source]);
-  await mutate((d) => ({
-    relationships: d.relationships.filter((r) => r.id !== id),
-    services: d.services.map((s) =>
-      s.ciId === source.id
-        ? { ...s, supportingCiIds: s.supportingCiIds.filter((x) => x !== rel.targetId) }
-        : s,
-    ),
-    audit: [auditRow(source, "relate", rel.type, target?.name ?? rel.targetId, null), ...d.audit],
-  }));
+  await mutate((d) => {
+    assertAllowed(d, "edit", [d.cis.find((c) => c.id === source.id) ?? source]);
+    return {
+      relationships: d.relationships.filter((r) => r.id !== id),
+      services: d.services.map((s) =>
+        s.ciId === source.id
+          ? { ...s, supportingCiIds: s.supportingCiIds.filter((x) => x !== rel.targetId) }
+          : s,
+      ),
+      audit: [auditRow(source, "relate", rel.type, target?.name ?? rel.targetId, null), ...d.audit],
+    };
+  });
 }
