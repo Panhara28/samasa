@@ -193,5 +193,6 @@ describe("createCis / deleteCis", () => {
     expect(getDb().cis.some((c) => c.id === rel.sourceId)).toBe(true);
     expect(getDb().relationships).toHaveLength(before.relationships.length);
     expect(getDb().relationships.some((r) => r.id === rel.id)).toBe(true);
+    expect(getDb().audit).toHaveLength(before.audit.length);
   });
 });
