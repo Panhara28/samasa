@@ -46,8 +46,63 @@ export async function loadCollection(key: CollectionKey): Promise<void> {
 }
 
 type Row = { id: string };
+type Apply = (db: Database) => Partial<Database>;
 
-/** Put back only the rows this mutation touched, so concurrent edits survive a rollback. */
+/**
+ * A write in flight. `used` keeps the ids and times it generated, so running it again (a replay)
+ * gives its rows the same ids instead of new ones.
+ */
+interface Write {
+  apply: Apply;
+  used: Map<string, string[]>;
+  ok: boolean;
+}
+
+/** Writes since the oldest one still waiting for the server, oldest first. */
+let writes: Write[] = [];
+/** The data before the oldest write in `writes`. */
+let base: Database | null = null;
+/** The data mutate() last put in the store, to notice changes made some other way. */
+let lastSet: Database | null = null;
+/** The write running now, while it runs. */
+let running: { write: Write; seen: Map<string, number> } | null = null;
+
+const setDb = (db: Database) => {
+  lastSet = db;
+  useDb.setState({ db });
+};
+
+/** Run a write on `db`, reusing the ids and times it generated the first time it ran. */
+function run(write: Write, db: Database): Database {
+  running = { write, seen: new Map() };
+  try {
+    return { ...db, ...write.apply(db) };
+  } finally {
+    running = null;
+  }
+}
+
+/**
+ * A generated value that stays the same when the write that asked for it is replayed. Values are reused
+ * in call order per key, so a replay that takes another branch may give an id to a different row; ids
+ * stay unique either way.
+ */
+function stable(key: string, make: () => string): string {
+  if (!running) return make();
+  const { write, seen } = running;
+  const list = write.used.get(key) ?? [];
+  const i = seen.get(key) ?? 0;
+  seen.set(key, i + 1);
+  if (i < list.length) return list[i];
+  const value = make();
+  write.used.set(key, [...list, value]);
+  return value;
+}
+
+/**
+ * Undo a failed write by rows, for when the data was replaced outside mutate() while it was pending
+ * (loading saved data, starting empty), so a replay has no base: puts back the rows it touched.
+ */
 function rollback<K extends CollectionKey>(key: K, before: Database, after: Database) {
   const old = new Map((before[key] as Row[]).map((x) => [x.id, x]));
   const next = new Map((after[key] as Row[]).map((x) => [x.id, x]));
@@ -57,27 +112,63 @@ function rollback<K extends CollectionKey>(key: K, before: Database, after: Data
     .map((x) => (old.get(x.id) !== next.get(x.id) ? (old.get(x.id) ?? x) : x));
   const present = new Set(kept.map((x) => x.id));
   const removed = (before[key] as Row[]).filter((x) => !next.has(x.id) && !present.has(x.id));
-  useDb.setState((s) => ({ db: { ...s.db, [key]: [...removed, ...kept] } }));
+  setDb({ ...getDb(), [key]: [...removed, ...kept] });
 }
 
-/** Optimistic write: applied at once, confirmed after the simulated round trip, rolled back on failure. */
-export async function mutate(apply: (db: Database) => Partial<Database>): Promise<void> {
+/**
+ * Optimistic write: applied at once, confirmed after the simulated round trip, undone on failure.
+ *
+ * Writes made while another is pending build on its optimistic data. So a failure doesn't patch rows
+ * back: it rebuilds the data from before the oldest pending write and runs every other write again, in
+ * order, without the failed one. Each write then sees data the server would have, and nothing the
+ * failed write did survives, not even inside nested objects such as a role's permissions.
+ */
+export async function mutate(apply: Apply): Promise<void> {
   const before = getDb();
-  const patch = apply(before);
-  const after: Database = { ...before, ...patch };
-  useDb.setState({ db: after });
+  if (before !== lastSet) writes = []; // replaced some other way: earlier writes no longer apply
+  if (!writes.length) base = before;
+  const write: Write = { apply, used: new Map(), ok: false };
+  const after = run(write, before);
+  writes.push(write);
+  setDb(after);
   try {
     await network();
+    write.ok = true;
   } catch (error) {
-    for (const key of Object.keys(patch) as CollectionKey[]) rollback(key, before, after);
+    const rest = writes.filter((w) => w !== write);
+    let replayed: Database | null = null;
+    if (writes.includes(write) && getDb() === lastSet && base) {
+      try {
+        replayed = rest.reduce((db, w) => run(w, db), base);
+      } catch {
+        replayed = null; // a write that can't run again: undo by rows instead
+      }
+    }
+    if (replayed) {
+      writes = rest;
+      setDb(replayed);
+    } else {
+      writes = []; // the base is out of date, so nothing pending can be replayed
+      for (const key of Object.keys(after) as CollectionKey[])
+        if (after[key] !== before[key]) rollback(key, before, after);
+    }
     throw error;
+  } finally {
+    if (writes.every((w) => w.ok)) {
+      writes = [];
+      base = null;
+    }
   }
 }
 
 let counter = 0;
 export const newId = (prefix: string) =>
-  `${prefix}-${Date.now().toString(36).toUpperCase()}${(counter++).toString(36).toUpperCase()}`;
-export const nowIso = () => new Date().toISOString();
+  stable(
+    `id:${prefix}`,
+    () =>
+      `${prefix}-${Date.now().toString(36).toUpperCase()}${(counter++).toString(36).toUpperCase()}`,
+  );
+export const nowIso = () => stable("time", () => new Date().toISOString());
 
 /** Typed CRUD for any collection that needs no extra business rules. */
 export function resource<K extends CollectionKey>(key: K) {
