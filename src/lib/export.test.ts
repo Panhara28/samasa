@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadCsv, downloadFile } from "./export";
+import { downloadCsv, downloadFile, isFormulaLike, toCsv } from "./export";
 
 // The tests run in Node, so stand in for the browser parts: a link element and object URLs.
 let link: { href: string; download: string; click: ReturnType<typeof vi.fn> };
@@ -107,5 +107,40 @@ describe("downloadCsv", () => {
   it("leaves numbers, booleans and empty values alone, even negative numbers", async () => {
     downloadCsv("cis.csv", [{ score: -5, ok: true, owner: null, count: 0 }]);
     expect(await blobs[0].text()).toBe("score,ok,owner,count\r\n-5,true,,0");
+  });
+
+  it("writes the same text as toCsv", async () => {
+    const rows = [{ name: "=x", n: 1 }];
+    downloadCsv("cis.csv", rows);
+    expect(await blobs[0].text()).toBe(toCsv(rows));
+  });
+});
+
+describe("toCsv", () => {
+  it("guards header cells too, not only values", () => {
+    const [header] = Papa.parse<string[]>(toCsv([{ "=cmd()": "x", name: "y" }])).data;
+    expect(header).toEqual(["'=cmd()", "name"]);
+  });
+
+  it("returns an empty string for no rows", () => {
+    expect(toCsv([])).toBe("");
+  });
+});
+
+describe("isFormulaLike", () => {
+  it.each([
+    ["=1+1", true],
+    ["+855", true],
+    ["-x", true],
+    ["@a", true],
+    ["\tx", true],
+    ["\rx", true],
+    ["a=1", false],
+    ["", false],
+    [-5, false],
+    [null, false],
+    [true, false],
+  ] as const)("isFormulaLike(%j) is %s", (value, expected) => {
+    expect(isFormulaLike(value)).toBe(expected);
   });
 });

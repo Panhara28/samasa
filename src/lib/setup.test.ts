@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import { describe, expect, it } from "vitest";
-import { IPV4 } from "@/components/cmdb/ci-form";
+import { IPV4 } from "@/lib/validation";
 import { createEmpty } from "@/lib/mock/empty";
 import { createSeed } from "@/lib/mock/seed";
 import { PAGES } from "@/lib/nav";
@@ -228,5 +228,48 @@ describe("practiceCsv", () => {
     const owners = parse(practiceCsv(db)).data.map((r) => r.Owner);
     expect(owners).not.toContain("Gone Person");
     expect(new Set(owners)).toEqual(new Set([admin.name, "Second Person"]));
+  });
+
+  describe("with hostile names", () => {
+    const HOSTILE = '=HYPERLINK("http://evil.invalid","click")';
+    const cells = (csv: string) => Papa.parse<string[]>(csv, { skipEmptyLines: true }).data.flat();
+
+    function hostileDb() {
+      const db = empty();
+      db.users[0] = { ...db.users[0], name: HOSTILE, email: "admin@example.com" };
+      db.users.push({ ...db.users[0], id: "u-2", name: "Kim, Dara", email: "dara@example.com" });
+      const i = db.ciTypes.findIndex((t) => t.id === "database");
+      db.ciTypes[i] = { ...db.ciTypes[i], name: "@SUM(1,2)" };
+      return db;
+    }
+
+    it("writes no cell a spreadsheet would run as a formula", () => {
+      for (const cell of cells(practiceCsv(hostileDb()))) {
+        expect(cell, cell).not.toMatch(/^[=+\-@\t\r]/);
+      }
+    });
+
+    it("keeps names with commas in one column", () => {
+      const { data, errors } = parse(practiceCsv(hostileDb()));
+      expect(errors).toEqual([]);
+      expect(data.map((r) => r.Owner)).toContain("Kim, Dara");
+      for (const row of data) expect(Object.keys(row)).toHaveLength(7);
+    });
+
+    it("still imports, by falling back to the type id and the person's email", () => {
+      const db = hostileDb();
+      const { data } = parse(practiceCsv(db));
+      const db1 = data.find((r) => r.Name === "shop-db-01")!;
+      expect(db1.Type).toBe("database");
+      expect(data.map((r) => r.Owner)).toContain("admin@example.com");
+      for (const row of data) {
+        const type = db.ciTypes.find((t) =>
+          [t.name.toLowerCase(), t.id].includes(row.Type.toLowerCase()),
+        );
+        const owner = db.users.find((u) => [u.name, u.email].includes(row.Owner));
+        expect(type, row.Type).toBeDefined();
+        expect(owner?.active, row.Owner).toBe(true);
+      }
+    });
   });
 });
