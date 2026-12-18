@@ -5,7 +5,6 @@ import Papa from "papaparse";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FacetFilter, FormRow, SimpleSelect } from "@/components/cmdb/controls";
-import { IPV4 } from "@/components/cmdb/ci-form";
 import { EmptyState, Resource } from "@/components/cmdb/states";
 import { Stepper } from "@/components/cmdb/stepper";
 import { Button } from "@/components/ui/button";
@@ -26,8 +25,10 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { createCis, sleep, type CiInput } from "@/lib/api";
 import { downloadFile } from "@/lib/export";
+import { importSample } from "@/lib/import-sample";
 import { humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { IPV4 } from "@/lib/validation";
 import { useSession } from "@/stores/session";
 import { CI_STATUSES, ENVIRONMENTS, type CI, type Database } from "@/types";
 import { exportCis } from "./ci-explorer";
@@ -38,24 +39,6 @@ type RawRow = Record<string, string>;
 const FIELDS = ["name", "type", "status", "environment", "owner", "location", "ipAddress"] as const;
 type Field = (typeof FIELDS)[number];
 const REQUIRED: readonly Field[] = ["name", "type"];
-const SAMPLE = `Hostname,CI Type,State,Env,Responsible,Site,IP
-pnh-srv-101,Physical Server,Active,Prod,Sokha Chan,Phnom Penh DC1,10.10.8.11
-pnh-srv-102,Physical Server,Active,Prod,Dara Kim,Phnom Penh DC1,10.10.8.12
-pnh-vm-uat-201,Virtual Machine,Planned,UAT,Sreymom Ly,Phnom Penh DC2,10.10.8.300
-,Database,Active,Prod,Lina Torres,Phnom Penh DC1,10.10.8.14
-pnh-sw-40,Network Switch,Active,Prod,Piseth Noun,Phnom Penh DC1,10.10.8.15
-pnh-db-postg-40,Database,Active,Prod,Lina Torres,Phnom Penh DC2,10.10.8.16
-`;
-/** Use people who exist, so the only errors in the sample are the deliberate ones. */
-function sampleFor(users: Database["users"]): string {
-  const known = new Set(users.map((u) => u.name));
-  const active = users.filter((u) => u.active);
-  return ["Sokha Chan", "Dara Kim", "Sreymom Ly", "Lina Torres", "Piseth Noun"].reduce(
-    (text, name, i) =>
-      known.has(name) ? text : text.replaceAll(name, active[i % active.length].name),
-    SAMPLE,
-  );
-}
 const HINTS: Record<Field, RegExp> = {
   name: /name|host/i,
   type: /type|class/i,
@@ -260,7 +243,7 @@ function Importer({ data }: { data: Data }) {
                 variant="outline"
                 onClick={() =>
                   accept(
-                    Papa.parse<RawRow>(sampleFor(data.users), {
+                    Papa.parse<RawRow>(importSample(data.users), {
                       header: true,
                       skipEmptyLines: true,
                     }).data,
@@ -273,7 +256,7 @@ function Importer({ data }: { data: Data }) {
               </Button>
               <Button
                 variant="ghost"
-                onClick={() => downloadFile("cmdb-import-sample.csv", sampleFor(data.users))}
+                onClick={() => downloadFile("cmdb-import-sample.csv", importSample(data.users))}
               >
                 <Download />
                 Download the sample

@@ -36,9 +36,8 @@ import {
   type CI,
   type CIType,
 } from "@/types";
+import { IPV4 } from "@/lib/validation";
 import { FormRow, SimpleSelect, toOptions } from "./controls";
-
-export const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
 /** Build the validator for one attribute from its no-code definition. */
 function attributeSchema(a: AttributeDef) {

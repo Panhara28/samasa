@@ -1,3 +1,4 @@
+import { isFormulaLike, personRef, toCsv } from "@/lib/export";
 import { ciTypesSeed } from "@/lib/mock/ci-types";
 import type { PageKey } from "@/lib/nav";
 import type { Database } from "@/types";
@@ -569,10 +570,17 @@ export const PHASES: SetupPhase[] = [
 export const TASKS: SetupTask[] = PHASES.flatMap((p) => p.tasks);
 export const TASK_MAP: Record<string, SetupTask> = Object.fromEntries(TASKS.map((t) => [t.id, t]));
 
-/** Five shop items, using the type and people names that exist right now so the import has no errors. */
+/**
+ * Five shop items, using the types and people that exist right now so the import has no errors.
+ * A name the formula guard would change falls back to what the import also accepts: the type id or
+ * the person's email.
+ */
 export function practiceCsv(db: Database): string {
-  const people = db.users.filter((u) => u.active).map((u) => u.name);
-  const type = (id: string) => db.ciTypes.find((t) => t.id === id)?.name ?? id;
+  const people = db.users.filter((u) => u.active).map((u) => personRef(u));
+  const type = (id: string) => {
+    const name = db.ciTypes.find((t) => t.id === id)?.name;
+    return name && !isFormulaLike(name) ? name : id;
+  };
   const rows: [string, string, string][] = [
     ["shop-web", "application", "10.20.1.21"],
     ["shop-db-01", "database", "10.20.1.31"],
@@ -580,11 +588,15 @@ export function practiceCsv(db: Database): string {
     ["shop-fw-01", "firewall", "10.20.1.1"],
     ["shop-sw-01", "network", "10.20.1.2"],
   ];
-  return [
-    "Name,Type,Status,Environment,Owner,Location,IP address",
-    ...rows.map(
-      ([n, t, ip], i) =>
-        `${n},${type(t)},Active,Prod,${people[i % people.length]},Main server room,${ip}`,
-    ),
-  ].join("\n");
+  return toCsv(
+    rows.map(([name, t, ip], i) => ({
+      Name: name,
+      Type: type(t),
+      Status: "Active",
+      Environment: "Prod",
+      Owner: people[i % people.length],
+      Location: "Main server room",
+      "IP address": ip,
+    })),
+  );
 }
