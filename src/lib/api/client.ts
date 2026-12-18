@@ -145,7 +145,7 @@ export async function mutate(apply: Apply): Promise<void> {
     const rest = writes.filter((w) => w !== write);
     let replayed: Database | null = null;
     if (writes.includes(write) && getDb() === lastSet && base) {
-      const refused = new Set<Write>();
+      const refused = new Map<Write, ApiError>();
       try {
         replayed = rest.reduce((db, w) => {
           try {
@@ -154,8 +154,7 @@ export async function mutate(apply: Apply): Promise<void> {
             // A permission check inside the write said no, now that the failed write is gone:
             // drop it, as the server would have.
             if (e instanceof ApiError && e.status === 403) {
-              refused.add(w);
-              w.refused = e;
+              refused.set(w, e);
               return db;
             }
             throw e;
@@ -164,7 +163,11 @@ export async function mutate(apply: Apply): Promise<void> {
       } catch {
         replayed = null; // a write that can't run again: undo by rows instead
       }
-      if (replayed) writes = rest.filter((w) => !refused.has(w));
+      if (replayed) {
+        // Only now: if the replay gave up, these writes were never dropped.
+        for (const [w, e] of refused) w.refused = e;
+        writes = rest.filter((w) => !refused.has(w));
+      }
     }
     if (replayed) {
       setDb(replayed);

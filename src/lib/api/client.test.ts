@@ -466,6 +466,43 @@ describe("rollback when writes overlap (replay)", () => {
       expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
     });
 
+    it("doesn't report a refusal when the replay gave up and the write stayed", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      const deny = (r: Role) => ({
+        ownOnly: false,
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: false },
+        },
+      });
+      const allow = (r: Role) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: true },
+        },
+      });
+      signInAs("readonly", deny);
+      let runs = 0;
+      const [granted, deleted] = await overlapping(
+        [true, () => grant("readonly", allow)],
+        [false, () => deleteCis([ci.id]).then(() => undefined)],
+        [
+          false,
+          () =>
+            mutate((db) => {
+              if (++runs > 1) throw new Error("can't run twice");
+              return { users: [...db.users] };
+            }),
+        ],
+      );
+      expect(granted).toMatchObject(NETWORK_ERROR);
+      // The replay gave up and undid only the failed grant, by rows. The delete stayed in the data,
+      // so it must report success, not a refusal.
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
+      expect(deleted).toBeUndefined();
+    });
+
     it("refuses Undo of a delete for a role that may not create the CI", async () => {
       const { deleteCis } = await import("./cis");
       const ci = getDb().cis[0];
