@@ -92,8 +92,9 @@ export async function createCis(inputs: CiInput[]): Promise<CI[]> {
       health: input.status === "Active" ? "ok" : "unknown",
     }),
   );
+  // Score again inside the write, so a replay scores against the CI types it finally sees.
   await mutate((d) => ({
-    cis: [...rows, ...d.cis],
+    cis: [...rows.map((ci) => score(d, ci)), ...d.cis],
     audit: [...rows.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit],
   }));
   return rows;

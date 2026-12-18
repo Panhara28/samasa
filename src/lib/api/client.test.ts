@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
 import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
-import type { CrudPermission, Database } from "@/types";
+import type { CI, CrudPermission, Database } from "@/types";
 import { auditRow } from "./cis";
 import { ApiError, getDb, mutate, resource } from "./client";
 
@@ -320,6 +320,55 @@ describe("rollback when writes overlap (replay)", () => {
     const row = getDb().audit.find((r) => r.id === id);
     expect(row, "the audit row keeps its id").toBeDefined();
     expect(row?.timestamp).toBe(at);
+  });
+
+  it("still undoes the failed write if a later write can't run again", async () => {
+    let runs = 0;
+    const [failed, later] = await overlapping(
+      [true, () => users().update("U-02", { team: "Failed" })],
+      [
+        false,
+        () =>
+          mutate((db) => {
+            if (++runs > 1) throw new Error("can't run twice");
+            return { users: db.users.map((u) => (u.id === "U-03" ? { ...u, team: "Later" } : u)) };
+          }),
+      ],
+    );
+    expect(failed).toMatchObject(NETWORK_ERROR);
+    expect(later).toBeUndefined();
+    expect(user("U-02")?.team).not.toBe("Failed");
+    expect(user("U-03")?.team).toBe("Later");
+  });
+
+  it("scores a created CI against the CI types the replay ends with", async () => {
+    const { createCis } = await import("./cis");
+    const ci = getDb().cis[0];
+    const type = getDb().ciTypes.find((t) => t.id === ci.typeId)!;
+    const input = { ...ci, name: "replay-score", ipAddress: "", attributes: {} };
+    const expected = (await import("@/lib/domain")).completeness(input as CI, type);
+    await overlapping(
+      [
+        true,
+        () =>
+          mutate((db) => ({
+            ciTypes: db.ciTypes.map((t) =>
+              t.id === type.id
+                ? {
+                    ...t,
+                    attributes: [
+                      ...t.attributes,
+                      { key: "extra", label: "Extra", type: "text", required: true },
+                    ],
+                  }
+                : t,
+            ),
+          })),
+      ],
+      [false, () => createCis([input]).then(() => undefined)],
+    );
+    const created = getDb().cis.find((c) => c.name === "replay-score");
+    expect(created?.completenessScore).toBe(expected);
   });
 
   it("ignores a failed write once the data was replaced some other way (start empty)", async () => {

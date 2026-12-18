@@ -82,7 +82,11 @@ function run(write: Write, db: Database): Database {
   }
 }
 
-/** A generated value that stays the same when the write that asked for it is replayed. */
+/**
+ * A generated value that stays the same when the write that asked for it is replayed. Values are reused
+ * in call order per key, so a replay that takes another branch may give an id to a different row; ids
+ * stay unique either way.
+ */
 function stable(key: string, make: () => string): string {
   if (!running) return make();
   const { write, seen } = running;
@@ -131,9 +135,18 @@ export async function mutate(apply: Apply): Promise<void> {
     await network();
     write.ok = true;
   } catch (error) {
+    const rest = writes.filter((w) => w !== write);
+    let replayed: Database | null = null;
     if (writes.includes(write) && getDb() === lastSet && base) {
-      writes = writes.filter((w) => w !== write);
-      setDb(writes.reduce((db, w) => run(w, db), base));
+      try {
+        replayed = rest.reduce((db, w) => run(w, db), base);
+      } catch {
+        replayed = null; // a write that can't run again: undo by rows instead
+      }
+    }
+    if (replayed) {
+      writes = rest;
+      setDb(replayed);
     } else {
       writes = []; // the base is out of date, so nothing pending can be replayed
       for (const key of Object.keys(after) as CollectionKey[])
