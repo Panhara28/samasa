@@ -2,7 +2,9 @@
 
 Manual steps and open decisions for the Claude Code standard (copied from agent-console).
 
-## Before the first PR
+## Setup: done (2026-12-18)
+
+The Claude Code setup is complete: the secret is set, `main` is protected with the five required checks listed below, and fork PR workflows need approval from all external contributors.
 
 - [x] **Add the `CLAUDE_CODE_OAUTH_TOKEN` repository secret** (Settings → Secrets and variables → Actions). Create it with `claude setup-token`. The Claude review jobs (`claude-code-review.yml`, the Claude jobs in `security.yml`) and `@claude` mentions (`claude.yml`) fail without it.
 - [x] **Protect `main`** (same settings as agent-console): require a pull request (0 approvals), require branches to be up to date, apply the rules to admins, block force pushes and deletion, and require these checks:
@@ -10,12 +12,16 @@ Manual steps and open decisions for the Claude Code standard (copied from agent-
   - `Web e2e (Playwright)`
   - `Secrets, SAST, dependencies, containers`
   - `Claude security review`
+  - `Fork guard` (added once the Fork guard policy was on)
 
   `Claude code review` runs on every PR but isn't required, as in agent-console.
 
 - [x] **Turn on Fork guard, then make it required.** Done on 2026-12-18: policy "Fork guard: allow pull_request_target" (Active, only `fork-guard.yml`, only `pull_request_target`); Fork guard passed on #9 and is now the 5th required check on `main`. Fork PR workflows need approval from all external contributors. The repo is public, and GitHub blocks `pull_request_target` there unless a policy allows it: Settings → Actions → Policies, add an active policy for `.github/workflows/fork-guard.yml` that allows only `pull_request_target`. Once `Fork guard` passes on a PR, add it to the required checks on `main`. Don't require it before that: a required check that never runs blocks every PR.
-- [ ] **Never approve workflow runs on fork PRs.** A fork PR brings its own copy of the workflows, so an approved run could report a fake pass. To accept outside work, read it, close the fork PR, and push the work to a branch in this repo with a new commit on top.
-- [ ] **Install the Claude GitHub App** on the repository if `@claude` mentions should work (`claude.yml`).
+- [x] **Claude GitHub App: optional, not needed for the setup.** Install it (https://github.com/apps/claude, or `/install-github-app` in Claude Code) only if `@claude` mentions in PRs and issues should get answers (`claude.yml`). The PR reviews work without it.
+
+### Standing rule
+
+**Never approve workflow runs on fork PRs.** A fork PR brings its own copy of the workflows, so an approved run could report a fake pass. To accept outside work, read it, close the fork PR, and push the work to a branch in this repo with a new commit on top.
 
 ## Later
 
