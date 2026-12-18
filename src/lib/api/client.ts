@@ -58,6 +58,8 @@ interface Write {
   apply: Apply;
   used: Map<string, string[]>;
   ok: boolean;
+  /** Set when a replay dropped this write because its permission check now says no. */
+  refused?: ApiError;
 }
 
 /** Writes since the oldest one still waiting for the server, oldest first. */
@@ -135,8 +137,11 @@ export async function mutate(apply: Apply): Promise<void> {
   setDb(after);
   try {
     await network();
+    if (write.refused) throw write.refused;
     write.ok = true;
   } catch (error) {
+    // Dropped by a replay: it is no longer in the data, so report why and change nothing.
+    if (write.refused) throw write.refused;
     const rest = writes.filter((w) => w !== write);
     let replayed: Database | null = null;
     if (writes.includes(write) && getDb() === lastSet && base) {
@@ -150,6 +155,7 @@ export async function mutate(apply: Apply): Promise<void> {
             // drop it, as the server would have.
             if (e instanceof ApiError && e.status === 403) {
               refused.add(w);
+              w.refused = e;
               return db;
             }
             throw e;

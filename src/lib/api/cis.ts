@@ -198,6 +198,12 @@ async function restoreCis(
       409,
     );
   await mutate((db) => {
+    // Undo creates the CIs again, so it needs the right to create them.
+    assertAllowed(
+      db,
+      "create",
+      before.cis.filter((c) => gone.has(c.id)),
+    );
     const cis = putBack(before.cis, db.cis, (c) => gone.has(c.id));
     const alive = new Set(cis.map((c) => c.id));
     const serviceIds = new Set(before.services.filter((s) => gone.has(s.ciId)).map((s) => s.id));

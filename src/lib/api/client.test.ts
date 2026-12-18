@@ -412,7 +412,8 @@ describe("rollback when writes overlap (replay)", () => {
         [false, () => deleteCis([ci.id]).then(() => undefined)],
       );
       expect(granted).toMatchObject(NETWORK_ERROR);
-      expect(deleted).toBeUndefined(); // the round trip itself went through
+      // It was still waiting for the server, so the page hears the real reason, not success.
+      expect(deleted).toMatchObject({ status: 403 });
       expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
       expect(getDb().audit.some((a) => a.ciId === ci.id && a.action === "delete")).toBe(false);
     });
@@ -429,6 +430,55 @@ describe("rollback when writes overlap (replay)", () => {
         [false, () => decideChange(change.id, "Rejected", "meanwhile")],
       );
       expect(getDb().changes.find((c) => c.id === change.id)).toEqual(change);
+    });
+
+    it("leaves the data alone when a dropped write's own round trip fails too", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      const deny = (r: Role) => ({
+        ownOnly: false,
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: false },
+        },
+      });
+      const allow = (r: Role) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], delete: true },
+        },
+      });
+      signInAs("readonly", deny);
+      const incident = getDb().incidents[0];
+      const random = vi.spyOn(Math, "random");
+      random.mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValueOnce(0.99);
+      const grantP = grant("readonly", allow).catch((e: unknown) => e);
+      const deleteP = deleteCis([ci.id]).catch((e: unknown) => e);
+      // Another write, made while both wait, that must survive both failures.
+      const editP = mutate((db) => ({
+        incidents: db.incidents.map((x) => (x.id === incident.id ? { ...x, title: "Kept" } : x)),
+      })).catch((e: unknown) => e);
+      const [granted, deleted, edited] = await Promise.all([grantP, deleteP, editP]);
+      expect(granted).toMatchObject(NETWORK_ERROR);
+      expect(deleted).toMatchObject({ status: 403 });
+      expect(edited).toBeUndefined();
+      expect(getDb().incidents.find((x) => x.id === incident.id)?.title).toBe("Kept");
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
+    });
+
+    it("refuses Undo of a delete for a role that may not create the CI", async () => {
+      const { deleteCis } = await import("./cis");
+      const ci = getDb().cis[0];
+      network.succeed();
+      const undo = await deleteCis([ci.id]);
+      signInAs("readonly", (r) => ({
+        permissions: {
+          ...r.permissions,
+          [ci.typeId]: { ...r.permissions[ci.typeId], create: false },
+        },
+      }));
+      await expect(undo()).rejects.toMatchObject({ status: 403 });
+      expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
     });
 
     it("keeps a write the role was allowed to do anyway", async () => {

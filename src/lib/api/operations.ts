@@ -45,7 +45,11 @@ export function nextTicketId(key: "incidents" | "changes" | "problems"): string 
 }
 
 /** Approve or reject a change. The check runs inside the write, so a replay checks again. */
-export function decideChange(id: string, state: ChangeState, note: string | null): Promise<void> {
+export async function decideChange(
+  id: string,
+  state: ChangeState,
+  note: string | null,
+): Promise<void> {
   return mutate((db) => {
     const actor = actorIn(db);
     if (!actor.role.capabilities.approve)
