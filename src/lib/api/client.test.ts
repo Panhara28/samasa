@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
 import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
-import type { Database } from "@/types";
+import type { CrudPermission, Database } from "@/types";
+import { auditRow } from "./cis";
 import { ApiError, getDb, mutate, resource } from "./client";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
@@ -211,5 +212,126 @@ describe("createCis / deleteCis", () => {
     expect(getDb().relationships).toHaveLength(before.relationships.length);
     expect(getDb().relationships.some((r) => r.id === rel.id)).toBe(true);
     expect(getDb().audit).toHaveLength(before.audit.length);
+  });
+});
+
+describe("rollback when writes overlap (replay)", () => {
+  /**
+   * Start writes one after another, each before the previous one settles, as fast clicks would. Each
+   * entry says whether its round trip fails. Resolves to what each write threw, or undefined.
+   */
+  function overlapping(...steps: [fails: boolean, write: () => Promise<void>][]) {
+    const random = vi.spyOn(Math, "random");
+    for (const [fails] of steps) random.mockReturnValueOnce(fails ? 0 : 0.99);
+    const pending = steps.map(([, write]) => write().catch((e: unknown) => e));
+    return Promise.all(pending);
+  }
+
+  const setPermission = (page: string, changes: Partial<CrudPermission>) =>
+    mutate((db) => ({
+      roles: db.roles.map((r) =>
+        r.id === "owner"
+          ? {
+              ...r,
+              permissions: { ...r.permissions, [page]: { ...r.permissions[page], ...changes } },
+            }
+          : r,
+      ),
+    }));
+  const owner = () => getDb().roles.find((r) => r.id === "owner")!;
+
+  it("drops a failed permission grant but keeps a revoke made while it was pending", async () => {
+    const [a, b] = Object.keys(owner().permissions);
+    const before = owner().permissions;
+    const [grant, revoke] = await overlapping(
+      [true, () => setPermission(a, { delete: true })],
+      [false, () => setPermission(b, { view: false })],
+    );
+    expect(grant).toMatchObject(NETWORK_ERROR);
+    expect(revoke).toBeUndefined();
+    expect(owner().permissions[a]).toEqual(before[a]);
+    expect(owner().permissions[b]).toEqual({ ...before[b], view: false });
+  });
+
+  it("keeps the later write's value when both change the same field", async () => {
+    await overlapping(
+      [true, () => users().update("U-02", { team: "Failed" })],
+      [false, () => users().update("U-02", { team: "Later" })],
+    );
+    expect(user("U-02")?.team).toBe("Later");
+  });
+
+  it("undoes only the failed field when the later write changed another one", async () => {
+    const original = user("U-02")!;
+    await overlapping(
+      [true, () => users().update("U-02", { team: "Failed" })],
+      [false, () => users().update("U-02", { name: "Renamed" })],
+    );
+    expect(user("U-02")).toEqual({ ...original, name: "Renamed" });
+  });
+
+  it("leaves nothing of either write when both fail", async () => {
+    const roles = getDb().roles;
+    const [a, b] = Object.keys(owner().permissions);
+    await overlapping(
+      [true, () => setPermission(a, { delete: true })],
+      [true, () => setPermission(b, { view: false })],
+    );
+    expect(getDb().roles).toEqual(roles);
+  });
+
+  it("works when the later write fails and the earlier one succeeds", async () => {
+    const [a, b] = Object.keys(owner().permissions);
+    const before = owner().permissions;
+    await overlapping(
+      [false, () => setPermission(a, { delete: false })],
+      [true, () => setPermission(b, { create: true })],
+    );
+    expect(owner().permissions[a]).toEqual({ ...before[a], delete: false });
+    expect(owner().permissions[b]).toEqual(before[b]);
+  });
+
+  it("removes a row the failed write created, and keeps one a later write created", async () => {
+    const base = user("U-02")!;
+    await overlapping(
+      [true, () => users().create({ ...base, id: "U-FAILED" })],
+      [false, () => users().create({ ...base, id: "U-LATER" })],
+    );
+    expect(user("U-FAILED")).toBeUndefined();
+    expect(user("U-LATER")).toBeDefined();
+  });
+
+  it("keeps the ids and times a replayed write generated", async () => {
+    const ci = getDb().cis[0];
+    let id = "";
+    let at = "";
+    await overlapping(
+      [true, () => users().update("U-02", { team: "Failed" })],
+      [
+        false,
+        () =>
+          mutate((db) => {
+            const row = auditRow(ci, "update", "status", "a", "b");
+            if (!id) [id, at] = [row.id, row.timestamp];
+            return { audit: [row, ...db.audit] };
+          }),
+      ],
+    );
+    const row = getDb().audit.find((r) => r.id === id);
+    expect(row, "the audit row keeps its id").toBeDefined();
+    expect(row?.timestamp).toBe(at);
+  });
+
+  it("ignores a failed write once the data was replaced some other way (start empty)", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    const pending = users()
+      .update("U-02", { team: "Failed" })
+      .catch((e: unknown) => e);
+    useDb.getState().startEmpty();
+    const empty = getDb();
+    expect(await pending).toMatchObject(NETWORK_ERROR);
+    random.mockRestore();
+    expect(getDb().users.find((u) => u.id === "U-02")?.team).not.toBe("Failed");
+    expect(getDb().cis).toBe(empty.cis);
   });
 });
