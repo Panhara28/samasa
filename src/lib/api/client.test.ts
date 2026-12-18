@@ -7,6 +7,9 @@ import { ApiError, getDb, mutate, resource } from "./client";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 
+/** The simulated network failure. A permission refusal (403) is also an ApiError, so check the status. */
+const NETWORK_ERROR = { name: "ApiError", status: 503 };
+
 /** The simulated network fails when Math.random() is under 0.25 and errors are switched on. */
 const network = {
   fail: () => vi.spyOn(Math, "random").mockReturnValue(0),
@@ -58,7 +61,9 @@ describe("mutate", () => {
   it("rolls back a create by removing the new row", async () => {
     const count = getDb().users.length;
     network.fail();
-    await expect(users().create({ ...user("U-02")!, id: "U-NEW" })).rejects.toThrow(ApiError);
+    await expect(users().create({ ...user("U-02")!, id: "U-NEW" })).rejects.toMatchObject(
+      NETWORK_ERROR,
+    );
     expect(user("U-NEW")).toBeUndefined();
     expect(getDb().users).toHaveLength(count);
   });
@@ -66,7 +71,7 @@ describe("mutate", () => {
   it("rolls back a delete by putting the row back", async () => {
     const gone = user("U-02");
     network.fail();
-    await expect(users().remove("U-02")).rejects.toThrow(ApiError);
+    await expect(users().remove("U-02")).rejects.toMatchObject(NETWORK_ERROR);
     expect(user("U-02")).toBe(gone);
   });
 
@@ -78,7 +83,7 @@ describe("mutate", () => {
         users: db.users.map((u) => (u.id === "U-02" ? { ...u, team: "X" } : u)),
         roles: db.roles.slice(1),
       })),
-    ).rejects.toThrow(ApiError);
+    ).rejects.toMatchObject(NETWORK_ERROR);
     expect(user("U-02")).toBe(before.users.find((u) => u.id === "U-02"));
     expect(new Set(getDb().roles.map((r) => r.id))).toEqual(new Set(before.roles.map((r) => r.id)));
   });
@@ -86,7 +91,7 @@ describe("mutate", () => {
   it("leaves collections the write didn't touch alone", async () => {
     const roles = getDb().roles;
     network.fail();
-    await expect(users().update("U-02", { team: "X" })).rejects.toThrow(ApiError);
+    await expect(users().update("U-02", { team: "X" })).rejects.toMatchObject(NETWORK_ERROR);
     expect(getDb().roles).toBe(roles);
   });
 });
@@ -142,7 +147,7 @@ describe("rollback with concurrent writes", () => {
     expect(user("U-04")).toBeUndefined();
   });
 
-  it("puts back a row the failing write deleted, once, even if it reappeared", async () => {
+  it("puts back a row the failing write deleted, next to other rows edited meanwhile", async () => {
     const original = user("U-02")!;
     await failingWrite(
       () => users().remove("U-02"),
@@ -150,6 +155,18 @@ describe("rollback with concurrent writes", () => {
     );
     expect(getDb().users.filter((u) => u.id === "U-02")).toEqual([original]);
     expect(user("U-03")?.team).toBe("Concurrent");
+  });
+
+  it("puts back a row the failing write deleted once, even if it reappeared meanwhile", async () => {
+    const original = user("U-02")!;
+    await failingWrite(
+      () => users().remove("U-02"),
+      () =>
+        useDb.setState((s) => ({
+          db: { ...s.db, users: [{ ...original, team: "Recreated" }, ...s.db.users] },
+        })),
+    );
+    expect(getDb().users.filter((u) => u.id === "U-02")).toEqual([original]);
   });
 });
 
@@ -178,7 +195,7 @@ describe("createCis / deleteCis", () => {
           tenantId: ci.tenantId,
         },
       ]),
-    ).rejects.toThrow(ApiError);
+    ).rejects.toMatchObject(NETWORK_ERROR);
     expect(getDb().cis.some((c) => c.name === "rollback-test")).toBe(false);
     expect(getDb().cis).toHaveLength(before.cis.length);
     expect(getDb().audit).toHaveLength(before.audit.length);
@@ -189,7 +206,7 @@ describe("createCis / deleteCis", () => {
     const rel = getDb().relationships[0];
     const before = getDb();
     network.fail();
-    await expect(deleteCis([rel.sourceId])).rejects.toThrow(ApiError);
+    await expect(deleteCis([rel.sourceId])).rejects.toMatchObject(NETWORK_ERROR);
     expect(getDb().cis.some((c) => c.id === rel.sourceId)).toBe(true);
     expect(getDb().relationships).toHaveLength(before.relationships.length);
     expect(getDb().relationships.some((r) => r.id === rel.id)).toBe(true);
