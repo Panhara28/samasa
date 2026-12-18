@@ -4,7 +4,7 @@ import { createEmpty } from "@/lib/mock/empty";
 import { createSeed } from "@/lib/mock/seed";
 import { IPV4 } from "@/lib/validation";
 import type { User } from "@/types";
-import { importSample, personRef } from "./import-sample";
+import { importSample } from "./import-sample";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 const parse = (csv: string) =>
@@ -75,12 +75,5 @@ describe("importSample", () => {
 
   it("still builds when nobody is active", () => {
     expect(parse(importSample([user("Gone", { active: false })])).data).toHaveLength(6);
-  });
-});
-
-describe("personRef", () => {
-  it("uses the name, or the email when the name looks like a formula", () => {
-    expect(personRef({ name: "Ana", email: "ana@example.com" })).toBe("Ana");
-    expect(personRef({ name: "+Ana", email: "ana@example.com" })).toBe("ana@example.com");
   });
 });

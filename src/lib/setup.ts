@@ -1,5 +1,4 @@
-import { isFormulaLike, toCsv } from "@/lib/export";
-import { personRef } from "@/lib/import-sample";
+import { isFormulaLike, personRef, toCsv } from "@/lib/export";
 import { ciTypesSeed } from "@/lib/mock/ci-types";
 import type { PageKey } from "@/lib/nav";
 import type { Database } from "@/types";

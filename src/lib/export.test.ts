@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadCsv, downloadFile, isFormulaLike, toCsv } from "./export";
+import { downloadCsv, downloadFile, isFormulaLike, personRef, toCsv } from "./export";
 
 // The tests run in Node, so stand in for the browser parts: a link element and object URLs.
 let link: { href: string; download: string; click: ReturnType<typeof vi.fn> };
@@ -142,5 +142,12 @@ describe("isFormulaLike", () => {
     [true, false],
   ] as const)("isFormulaLike(%j) is %s", (value, expected) => {
     expect(isFormulaLike(value)).toBe(expected);
+  });
+});
+
+describe("personRef", () => {
+  it("uses the name, or the email when the name looks like a formula", () => {
+    expect(personRef({ name: "Ana", email: "ana@example.com" })).toBe("Ana");
+    expect(personRef({ name: "+Ana", email: "ana@example.com" })).toBe("ana@example.com");
   });
 });

@@ -1,12 +1,5 @@
-import { isFormulaLike, toCsv } from "@/lib/export";
+import { personRef, toCsv } from "@/lib/export";
 import type { User } from "@/types";
-
-/**
- * How a downloadable file names a person: their name, unless the formula guard would change it, then
- * their email. The importer accepts both.
- */
-export const personRef = (u: Pick<User, "name" | "email">) =>
-  isFormulaLike(u.name) ? u.email : u.name;
 
 /**
  * Sample rows for the import page. The column names differ from ours on purpose, to show the column
