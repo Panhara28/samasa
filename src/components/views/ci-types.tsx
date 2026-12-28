@@ -13,8 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
-import { mutate, newId } from "@/lib/api";
-import { completeness } from "@/lib/domain";
+import { deleteCiType, newId, saveCiType } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AttributeDef, CIType, Database } from "@/types";
@@ -25,37 +24,6 @@ const FIELD_TYPES = (["text", "number", "date", "select", "boolean", "ip"] as co
   label: v === "ip" ? "IP address" : v === "boolean" ? "Yes / No" : humanize(v),
 }));
 const CATEGORIES = ["Hardware", "Software", "Network", "Service", "License", "Cloud"] as const;
-
-/** Save a type and keep role permissions and completeness scores in step with it. */
-const saveType = (type: CIType) =>
-  mutate((db) => {
-    const isNew = !db.ciTypes.some((t) => t.id === type.id);
-    return {
-      ciTypes: isNew ? [...db.ciTypes, type] : db.ciTypes.map((t) => (t.id === type.id ? type : t)),
-      cis: db.cis.map((c) =>
-        c.typeId === type.id ? { ...c, completenessScore: completeness(c, type) } : c,
-      ),
-      ...(isNew
-        ? {
-            roles: db.roles.map((r) => {
-              const full = r.id === "admin" || r.id === "manager";
-              return {
-                ...r,
-                permissions: {
-                  ...r.permissions,
-                  [type.id]: {
-                    view: true,
-                    create: full,
-                    edit: full || r.id === "owner",
-                    delete: full,
-                  },
-                },
-              };
-            }),
-          }
-        : {}),
-    };
-  });
 
 function Editor({
   type,
@@ -100,7 +68,7 @@ function Editor({
     }
     const next = { ...draft, name: draft.name.trim() };
     void runAction(
-      () => saveType(next),
+      () => saveCiType(next),
       "CI type saved",
       "CI forms use the new fields right away.",
     ).then((ok) => ok && onSaved(next.id));
@@ -312,10 +280,9 @@ function Editor({
                 title={`Delete ${type.name}?`}
                 text="This removes the type and its attribute definitions."
                 onConfirm={() =>
-                  void runAction(
-                    () => mutate((db) => ({ ciTypes: db.ciTypes.filter((t) => t.id !== type.id) })),
-                    "CI type deleted",
-                  ).then((ok) => ok && onSaved(""))
+                  void runAction(() => deleteCiType(type.id), "CI type deleted").then(
+                    (ok) => ok && onSaved(""),
+                  )
                 }
               >
                 <Trash2 />

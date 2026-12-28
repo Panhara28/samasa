@@ -44,10 +44,10 @@ import {
   backupsApi,
   credentialsApi,
   haNodesApi,
-  mutate,
   newId,
   nowIso,
   sleep,
+  swapHaRoles,
   tenantsApi,
 } from "@/lib/api";
 import { daysUntil, fmtAgo, fmtDateTime } from "@/lib/format";
@@ -612,15 +612,7 @@ function Health({ data }: { data: Pick<Database, "haNodes"> }) {
         await say(`${primary.name} stopped answering health checks`);
         await patch(primary.id, { status: "Offline", cpu: 0, memory: 0 });
         await say("Witness confirms quorum, 2 of 3 nodes");
-        await mutate((db) => ({
-          haNodes: db.haNodes.map((n) =>
-            n.id === standby.id
-              ? { ...n, role: "Primary" as const, cpu: 38, lagMs: 0 }
-              : n.id === primary.id
-                ? { ...n, role: "Standby" as const }
-                : n,
-          ),
-        }));
+        await swapHaRoles(primary.id, standby.id);
         await say(`${standby.name} is now primary`);
       },
       "Failover finished",

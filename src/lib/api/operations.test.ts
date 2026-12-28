@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { completeness } from "@/lib/domain";
+import { createSeed } from "@/lib/mock/seed";
+import { useDb } from "@/stores/db";
+import { useSession } from "@/stores/session";
+import type { CIType, Problem } from "@/types";
+import { getDb } from "./client";
+import {
+  deleteCiType,
+  linkIncidentToProblem,
+  markNotificationsRead,
+  raiseProblem,
+  runWorkflow,
+  saveCiType,
+  saveService,
+  swapHaRoles,
+} from "./operations";
+
+// The writes that pages used to make themselves, now in the api layer.
+const NOW = new Date("2026-06-15T12:00:00Z");
+
+beforeEach(() => {
+  useDb.setState({ db: createSeed(NOW) });
+  useSession.setState({ latency: false, simulateErrors: false, userId: "U-01" });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("saveCiType", () => {
+  const newType = (): CIType => ({
+    id: "e2e-type",
+    name: "Test Type",
+    icon: "box",
+    category: "Hardware",
+    description: "",
+    attributes: [],
+  });
+
+  it("adds a new type and gives every role permissions on it", async () => {
+    await saveCiType(newType());
+    const db = getDb();
+    expect(db.ciTypes.some((t) => t.id === "e2e-type")).toBe(true);
+    const perm = (id: string) => db.roles.find((r) => r.id === id)?.permissions["e2e-type"];
+    expect(perm("admin")).toEqual({ view: true, create: true, edit: true, delete: true });
+    expect(perm("owner")).toEqual({ view: true, create: false, edit: true, delete: false });
+    expect(perm("readonly")).toEqual({ view: true, create: false, edit: false, delete: false });
+  });
+
+  it("updates a type in place, rescores its CIs, and leaves role permissions alone", async () => {
+    const before = getDb();
+    const type = before.ciTypes.find((t) => before.cis.some((c) => c.typeId === t.id))!;
+    const changed = {
+      ...type,
+      attributes: [
+        ...type.attributes,
+        { key: "extra", label: "Extra", type: "text" as const, required: true },
+      ],
+    };
+    await saveCiType(changed);
+    const db = getDb();
+    expect(db.ciTypes).toHaveLength(before.ciTypes.length);
+    expect(db.ciTypes.find((t) => t.id === type.id)).toEqual(changed);
+    expect(db.roles).toEqual(before.roles);
+    for (const c of db.cis.filter((x) => x.typeId === type.id))
+      expect(c.completenessScore).toBe(completeness(c, changed));
+  });
+});
+
+it("deleteCiType removes only that type", async () => {
+  const before = getDb().ciTypes;
+  await deleteCiType(before[0].id);
+  expect(getDb().ciTypes).toEqual(before.slice(1));
+});
+
+describe("saveService", () => {
+  it("adds links for new supporting CIs and drops links for removed ones", async () => {
+    const db0 = getDb();
+    const s = db0.services.find((x) => x.supportingCiIds.length > 0)!;
+    const links = () =>
+      getDb()
+        .relationships.filter((r) => r.sourceId === s.ciId && r.type === "depends_on")
+        .map((r) => r.targetId)
+        .sort();
+    const dropped = s.supportingCiIds[0];
+    const added = db0.cis.find((c) => c.id !== s.ciId && !s.supportingCiIds.includes(c.id))!.id;
+    const supportingCiIds = [...s.supportingCiIds.slice(1), added];
+
+    await saveService({ ...s, supportingCiIds });
+    expect(links()).toContain(added);
+    expect(links()).not.toContain(dropped);
+    expect(getDb().services.find((x) => x.id === s.id)!.supportingCiIds).toEqual(supportingCiIds);
+    // Links that aren't this service's depends_on links are untouched.
+    const others = (db: typeof db0) =>
+      db.relationships.filter((r) => !(r.sourceId === s.ciId && r.type === "depends_on"));
+    expect(others(getDb())).toEqual(others(db0));
+  });
+
+  it("adds a service that is new", async () => {
+    const s = { ...getDb().services[0], id: "SVC-NEW", supportingCiIds: [] };
+    await saveService(s);
+    expect(getDb().services.at(-1)).toEqual(s);
+  });
+});
+
+describe("runWorkflow", () => {
+  it("counts the run and, with an approval step, raises a pending approval", async () => {
+    const w = getDb().workflows.find((x) => x.steps.some((s) => s.kind === "approve"))!;
+    const approvals = getDb().approvals.length;
+    await runWorkflow(w, "U-02");
+    const db = getDb();
+    expect(db.workflows.find((x) => x.id === w.id)!.runs).toBe(w.runs + 1);
+    expect(db.approvals).toHaveLength(approvals + 1);
+    expect(db.approvals[0]).toMatchObject({
+      workflowId: w.id,
+      requesterId: "U-02",
+      status: "Pending",
+    });
+  });
+
+  it("raises no approval for a workflow without an approval step", async () => {
+    const w = { ...getDb().workflows[0], steps: [] };
+    const approvals = getDb().approvals;
+    await runWorkflow(w, "U-02");
+    expect(getDb().approvals).toEqual(approvals);
+  });
+});
+
+describe("problems and incidents", () => {
+  it("linkIncidentToProblem moves an incident from its old problem to the new one", async () => {
+    const db0 = getDb();
+    const [from, to] = db0.problems;
+    const incidentId = db0.incidents[0].id;
+    await linkIncidentToProblem(incidentId, from.id);
+    await linkIncidentToProblem(incidentId, to.id);
+    const db = getDb();
+    expect(db.incidents.find((i) => i.id === incidentId)!.problemId).toBe(to.id);
+    expect(db.problems.find((p) => p.id === to.id)!.incidentIds).toContain(incidentId);
+    expect(db.problems.find((p) => p.id === from.id)!.incidentIds).not.toContain(incidentId);
+  });
+
+  it("linkIncidentToProblem does not list an incident twice", async () => {
+    const db0 = getDb();
+    const p = db0.problems[0];
+    const incidentId = db0.incidents[0].id;
+    await linkIncidentToProblem(incidentId, p.id);
+    await linkIncidentToProblem(incidentId, p.id);
+    const ids = getDb().problems.find((x) => x.id === p.id)!.incidentIds;
+    expect(ids.filter((x) => x === incidentId)).toHaveLength(1);
+  });
+
+  it("raiseProblem adds the problem first and points its incidents at it", async () => {
+    const db0 = getDb();
+    const incidentIds = db0.incidents.slice(0, 2).map((i) => i.id);
+    const problem: Problem = { ...db0.problems[0], id: "PRB-999", incidentIds };
+    await raiseProblem(problem);
+    const db = getDb();
+    expect(db.problems[0]).toEqual(problem);
+    for (const id of incidentIds)
+      expect(db.incidents.find((i) => i.id === id)!.problemId).toBe("PRB-999");
+    const others = db.incidents.filter((i) => !incidentIds.includes(i.id));
+    expect(others).toEqual(db0.incidents.filter((i) => !incidentIds.includes(i.id)));
+  });
+});
+
+describe("markNotificationsRead", () => {
+  it("marks one notification read", async () => {
+    const before = getDb().notifications;
+    const target = before[0].id;
+    await markNotificationsRead(target);
+    for (const n of getDb().notifications)
+      expect(n.read).toBe(n.id === target ? true : before.find((b) => b.id === n.id)!.read);
+  });
+
+  it("marks all read when no id is given", async () => {
+    await markNotificationsRead();
+    expect(getDb().notifications.every((n) => n.read)).toBe(true);
+  });
+});
+
+it("swapHaRoles promotes the standby and demotes the primary", async () => {
+  const nodes = getDb().haNodes;
+  const primary = nodes.find((n) => n.role === "Primary")!;
+  const standby = nodes.find((n) => n.role === "Standby")!;
+  await swapHaRoles(primary.id, standby.id);
+  const db = getDb();
+  expect(db.haNodes.find((n) => n.id === standby.id)).toMatchObject({ role: "Primary", lagMs: 0 });
+  expect(db.haNodes.find((n) => n.id === primary.id)!.role).toBe("Standby");
+  const others = (list: typeof nodes) =>
+    list.filter((n) => n.id !== primary.id && n.id !== standby.id);
+  expect(others(db.haNodes)).toEqual(others(nodes));
+});

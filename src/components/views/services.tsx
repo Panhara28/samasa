@@ -30,7 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
-import { createCi, mutate, newId } from "@/lib/api";
+import { createCi, newId, saveService } from "@/lib/api";
 import { walk } from "@/lib/domain";
 import { useSession } from "@/stores/session";
 import { PRIORITIES, type BusinessService, type CI, type Database, type Priority } from "@/types";
@@ -43,32 +43,6 @@ const worst = (cis: CI[]) =>
     : cis.some((c) => c.health === "warning")
       ? "warning"
       : "ok";
-
-/** Keep the service, its CI and its dependency links in step. */
-const saveLinks = (s: BusinessService) =>
-  mutate((db) => {
-    const have = db.relationships.filter((r) => r.sourceId === s.ciId && r.type === "depends_on");
-    const extra = s.supportingCiIds
-      .filter((id) => !have.some((r) => r.targetId === id))
-      .map((targetId) => ({
-        id: newId("REL"),
-        sourceId: s.ciId,
-        targetId,
-        type: "depends_on" as const,
-        tenantId: s.tenantId,
-      }));
-    return {
-      services: db.services.some((x) => x.id === s.id)
-        ? db.services.map((x) => (x.id === s.id ? s : x))
-        : [...db.services, s],
-      relationships: [
-        ...db.relationships.filter(
-          (r) => !(have.includes(r) && !s.supportingCiIds.includes(r.targetId)),
-        ),
-        ...extra,
-      ],
-    };
-  });
 
 function ServiceForm({
   service,
@@ -102,7 +76,7 @@ function ServiceForm({
           supportingCiIds: f.supportingCiIds,
         };
         if (service) {
-          await saveLinks({ ...service, ...common });
+          await saveService({ ...service, ...common });
           return;
         }
         const tenantId = tenant === "all" ? "T-1" : tenant;
@@ -122,7 +96,7 @@ function ServiceForm({
           attributes: { sla: common.sla },
           tags: [],
         });
-        await saveLinks({
+        await saveService({
           id: newId("SVC"),
           ...common,
           uptime: 100,

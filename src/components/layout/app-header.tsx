@@ -37,7 +37,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
-import { mutate } from "@/lib/api";
+import { markNotificationsRead } from "@/lib/api";
 import { fmtAgo } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { NAV_GROUPS, PAGES, type PageMeta } from "@/lib/nav";
@@ -113,10 +113,7 @@ function NotificationBell() {
   const ready = useSession((s) => s.ready);
   const items = useDb((s) => s.db.notifications);
   const unread = items.filter((n) => !n.read).length;
-  const markRead = (id?: string) =>
-    void mutate((db) => ({
-      notifications: db.notifications.map((n) => (!id || n.id === id ? { ...n, read: true } : n)),
-    })).catch(() => undefined);
+  const markRead = (id?: string) => void markNotificationsRead(id).catch(() => undefined);
   return (
     <Popover>
       <PopoverTrigger

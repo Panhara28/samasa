@@ -26,7 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
-import { getActor, mutate, nextTicketId, nowIso, problemsApi } from "@/lib/api";
+import { getActor, nextTicketId, nowIso, problemsApi, raiseProblem } from "@/lib/api";
 import { fmtAgo } from "@/lib/format";
 import { PROBLEM_STATUSES, type Database, type Problem, type ProblemStatus } from "@/types";
 
@@ -164,17 +164,9 @@ function Problems({ data }: { data: Data }) {
       createdAt: nowIso(),
       tenantId: ci.tenantId,
     };
-    void runAction(
-      () =>
-        mutate((db) => ({
-          problems: [row, ...db.problems],
-          incidents: db.incidents.map((i) =>
-            incidentIds.includes(i.id) ? { ...i, problemId: id } : i,
-          ),
-        })),
-      `${id} raised`,
-      row.title,
-    ).then((ok) => ok && url.set({ id }));
+    void runAction(() => raiseProblem(row), `${id} raised`, row.title).then(
+      (ok) => ok && url.set({ id }),
+    );
   };
   const columns = useMemo<Column<Problem>[]>(
     () => [
