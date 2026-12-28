@@ -83,28 +83,50 @@ const score = (db: Database, ci: CI): CI => ({
 });
 
 export async function createCis(inputs: CiInput[]): Promise<CI[]> {
-  assertAllowed(getDb(), "create", inputs); // fail fast, before ids are picked
-  const db = getDb();
-  let n = Math.max(0, ...db.cis.map((c) => Number(c.id.replace("CI-", "")) || 0));
-  const rows = inputs.map((input) =>
-    score(db, {
-      ...input,
-      id: `CI-${String(++n).padStart(4, "0")}`,
-      completenessScore: 0,
-      createdAt: nowIso(),
-      lastSeen: nowIso(),
-      health: input.status === "Active" ? "ok" : "unknown",
-    }),
-  );
-  // Score again inside the write, so a replay scores against the CI types it finally sees.
+  assertAllowed(getDb(), "create", inputs); // fail fast with the right message
+  // Ids, scores and audit rows are made inside the write, from the data it runs on. On a replay each
+  // CI keeps the id it had if that id is still free, and takes the next free one only if another CI
+  // now has it (say, a failed delete brought the highest id back). `created` keeps the latest run,
+  // which is what the store holds.
+  let created: CI[] = [];
   await mutate((d) => {
     assertAllowed(d, "create", inputs);
+    const taken = new Set(d.cis.map((c) => c.id));
+    let n = Math.max(0, ...d.cis.map((c) => Number(c.id.replace("CI-", "")) || 0));
+    // First every CI keeps its id from the last run if it is still free, then the others take new
+    // ones, so a CI that moves never takes the id another CI in the batch keeps.
+    const before = created;
+    const kept = inputs.map((_, i) => {
+      const id = before[i]?.id;
+      if (!id || taken.has(id)) return undefined;
+      taken.add(id);
+      return id;
+    });
+    const pick = (i: number) => {
+      const own = kept[i];
+      if (own) return own;
+      let id: string;
+      do id = `CI-${String(++n).padStart(4, "0")}`;
+      while (taken.has(id));
+      taken.add(id);
+      return id;
+    };
+    created = inputs.map((input, i) =>
+      score(d, {
+        ...input,
+        id: pick(i),
+        completenessScore: 0,
+        createdAt: nowIso(),
+        lastSeen: nowIso(),
+        health: input.status === "Active" ? "ok" : "unknown",
+      }),
+    );
     return {
-      cis: [...rows.map((ci) => score(d, ci)), ...d.cis],
-      audit: [...rows.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit],
+      cis: [...created, ...d.cis],
+      audit: [...created.map((ci) => auditRow(ci, "create", null, null, ci.name)), ...d.audit],
     };
   });
-  return rows;
+  return created;
 }
 export const createCi = async (input: CiInput) => (await createCis([input]))[0];
 
