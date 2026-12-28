@@ -84,17 +84,26 @@ const score = (db: Database, ci: CI): CI => ({
 
 export async function createCis(inputs: CiInput[]): Promise<CI[]> {
   assertAllowed(getDb(), "create", inputs); // fail fast with the right message
-  // Ids, scores and audit rows are made inside the write, from the data it runs on. A replay that
-  // brings back a CI (say, a failed delete of the highest id) then moves these to the next free ids
-  // instead of reusing one. `created` keeps the latest run, which is what the store holds.
+  // Ids, scores and audit rows are made inside the write, from the data it runs on. On a replay each
+  // CI keeps the id it had if that id is still free, and takes the next free one only if another CI
+  // now has it (say, a failed delete brought the highest id back). `created` keeps the latest run,
+  // which is what the store holds.
   let created: CI[] = [];
   await mutate((d) => {
     assertAllowed(d, "create", inputs);
+    const taken = new Set(d.cis.map((c) => c.id));
     let n = Math.max(0, ...d.cis.map((c) => Number(c.id.replace("CI-", "")) || 0));
-    created = inputs.map((input) =>
+    const pick = (previous: string | undefined) => {
+      let id = previous;
+      while (!id || taken.has(id)) id = `CI-${String(++n).padStart(4, "0")}`;
+      taken.add(id);
+      return id;
+    };
+    const before = created;
+    created = inputs.map((input, i) =>
       score(d, {
         ...input,
-        id: `CI-${String(++n).padStart(4, "0")}`,
+        id: pick(before[i]?.id),
         completenessScore: 0,
         createdAt: nowIso(),
         lastSeen: nowIso(),
