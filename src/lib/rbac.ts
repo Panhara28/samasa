@@ -16,3 +16,7 @@ export function canOnCi(
   return ci.ownerId === actor.user.id;
 }
 export const hasCapability = (actor: Actor, cap: Capability) => actor.role.capabilities[cap];
+
+/** Who may add, change or delete CI types and their attributes. */
+export const canManageCiTypes = (actor: Actor) =>
+  actor.role.id === "admin" || actor.role.id === "manager";

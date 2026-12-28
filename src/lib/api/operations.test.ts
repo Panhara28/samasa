@@ -191,3 +191,91 @@ it("swapHaRoles promotes the standby and demotes the primary", async () => {
     list.filter((n) => n.id !== primary.id && n.id !== standby.id);
   expect(others(db.haNodes)).toEqual(others(nodes));
 });
+
+describe("permission checks", () => {
+  // Seed users: U-01 Admin, U-02 CMDB Manager, U-03 CI Owner, U-04 Helpdesk, U-05 Auditor, U-06 Read-only.
+  const as = (userId: string) => useSession.setState({ userId });
+  const service = () => getDb().services[0];
+  const newType = (): CIType => ({
+    id: "perm-type",
+    name: "Perm Type",
+    icon: "box",
+    category: "Hardware",
+    description: "",
+    attributes: [],
+  });
+  const problem = (): Problem => ({ ...getDb().problems[0], id: "PRB-998", incidentIds: [] });
+  const approver = () => getDb().workflows[0];
+  const ha = () => {
+    const nodes = getDb().haNodes;
+    return [
+      nodes.find((n) => n.role === "Primary")!.id,
+      nodes.find((n) => n.role === "Standby")!.id,
+    ];
+  };
+
+  const cases: [
+    name: string,
+    write: () => Promise<void>,
+    allowed: string,
+    refused: string,
+    role: string,
+  ][] = [
+    ["saveCiType", () => saveCiType(newType()), "U-02", "U-03", "CI Owner"],
+    ["deleteCiType", () => deleteCiType(getDb().ciTypes[0].id), "U-02", "U-03", "CI Owner"],
+    [
+      "saveService (edit)",
+      () => saveService({ ...service(), name: "Renamed" }),
+      "U-03",
+      "U-04",
+      "Helpdesk",
+    ],
+    [
+      "saveService (new)",
+      () => saveService({ ...service(), id: "SVC-NEW", supportingCiIds: [] }),
+      "U-02",
+      "U-03",
+      "CI Owner",
+    ],
+    ["runWorkflow", () => runWorkflow(approver(), "U-01"), "U-02", "U-03", "CI Owner"],
+    [
+      "linkIncidentToProblem",
+      () => linkIncidentToProblem(getDb().incidents[0].id, getDb().problems[0].id),
+      "U-04",
+      "U-05",
+      "Auditor",
+    ],
+    ["raiseProblem", () => raiseProblem(problem()), "U-04", "U-05", "Auditor"],
+    [
+      "swapHaRoles",
+      () => swapHaRoles(...(ha() as [string, string])),
+      "U-01",
+      "U-02",
+      "CMDB Manager",
+    ],
+  ];
+
+  it.each(cases)(
+    "%s refuses a role the page hides it from, and changes nothing",
+    async (_n, write, _ok, refused, role) => {
+      as(refused);
+      const before = getDb();
+      await expect(write()).rejects.toMatchObject({ name: "ApiError", status: 403 });
+      await expect(write()).rejects.toThrow(`The ${role} role cannot`);
+      expect(getDb()).toEqual(before);
+    },
+  );
+
+  it.each(cases)("%s still works for a role the page shows it to", async (_n, write, allowed) => {
+    as(allowed);
+    const before = getDb();
+    await write();
+    expect(getDb()).not.toEqual(before);
+  });
+
+  it("markNotificationsRead works for every role, even Read-only", async () => {
+    as("U-06");
+    await markNotificationsRead();
+    expect(getDb().notifications.every((n) => n.read)).toBe(true);
+  });
+});

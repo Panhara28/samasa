@@ -1,9 +1,11 @@
 import { completeness } from "@/lib/domain";
+import { canManageCiTypes, canOnCi, hasCapability, type Actor } from "@/lib/rbac";
 import type {
   BusinessService,
   CI,
   CIType,
   ChangeState,
+  Database,
   DiscoveredDevice,
   DriftEvent,
   Problem,
@@ -40,6 +42,16 @@ export const auditSlotsApi = resource("auditSlots");
 export const trainingApi = resource("training");
 export const policiesApi = resource("policies");
 export const savedViewsApi = resource("savedViews");
+
+/**
+ * Refuse a write the actor's role may not make, as the server would. The pages hide these actions
+ * from such roles already; this stops a call that gets past the page. Run it inside the write, on
+ * the data the write runs on, so a replay checks again.
+ */
+function allow(db: Database, ok: (actor: Actor) => boolean, action: string): void {
+  const actor = actorIn(db);
+  if (!ok(actor)) throw new ApiError(`The ${actor.role.name} role cannot ${action}.`, 403);
+}
 
 /** Ticket ids are sequential, like a real service desk: INC-1045, CHG-2021... */
 export function nextTicketId(key: "incidents" | "changes" | "problems"): string {
@@ -130,6 +142,7 @@ export async function resolveDrift(
  */
 export function saveCiType(type: CIType): Promise<void> {
   return mutate((db) => {
+    allow(db, canManageCiTypes, "change CI types");
     const isNew = !db.ciTypes.some((t) => t.id === type.id);
     return {
       ciTypes: isNew ? [...db.ciTypes, type] : db.ciTypes.map((t) => (t.id === type.id ? type : t)),
@@ -160,12 +173,21 @@ export function saveCiType(type: CIType): Promise<void> {
 }
 
 export function deleteCiType(id: string): Promise<void> {
-  return mutate((db) => ({ ciTypes: db.ciTypes.filter((t) => t.id !== id) }));
+  return mutate((db) => {
+    allow(db, canManageCiTypes, "delete CI types");
+    return { ciTypes: db.ciTypes.filter((t) => t.id !== id) };
+  });
 }
 
 /** Save a business service and keep its CI's depends_on links in step with its supporting CIs. */
 export function saveService(s: BusinessService): Promise<void> {
   return mutate((db) => {
+    const isNew = !db.services.some((x) => x.id === s.id);
+    allow(
+      db,
+      (a) => canOnCi(a, isNew ? "create" : "edit", "service"),
+      isNew ? "create business services" : "edit business services",
+    );
     const have = db.relationships.filter((r) => r.sourceId === s.ciId && r.type === "depends_on");
     const extra = s.supportingCiIds
       .filter((id) => !have.some((r) => r.targetId === id))
@@ -177,9 +199,7 @@ export function saveService(s: BusinessService): Promise<void> {
         tenantId: s.tenantId,
       }));
     return {
-      services: db.services.some((x) => x.id === s.id)
-        ? db.services.map((x) => (x.id === s.id ? s : x))
-        : [...db.services, s],
+      services: isNew ? [...db.services, s] : db.services.map((x) => (x.id === s.id ? s : x)),
       relationships: [
         ...db.relationships.filter(
           (r) => !(have.includes(r) && !s.supportingCiIds.includes(r.targetId)),
@@ -192,53 +212,65 @@ export function saveService(s: BusinessService): Promise<void> {
 
 /** A test run of a workflow. One with an approval step also raises a pending approval. */
 export function runWorkflow(w: Workflow, requesterId: string): Promise<void> {
-  return mutate((db) => ({
-    workflows: db.workflows.map((x) =>
-      x.id === w.id ? { ...x, runs: x.runs + 1, lastRun: nowIso() } : x,
-    ),
-    ...(w.steps.some((s) => s.kind === "approve")
-      ? {
-          approvals: [
-            {
-              id: newId("APR"),
-              workflowId: w.id,
-              title: `Test run of ${w.name}`,
-              requesterId,
-              status: "Pending" as const,
-              createdAt: nowIso(),
-            },
-            ...db.approvals,
-          ],
-        }
-      : {}),
-  }));
+  return mutate((db) => {
+    allow(db, (a) => hasCapability(a, "admin") || hasCapability(a, "approve"), "run workflows");
+    return {
+      workflows: db.workflows.map((x) =>
+        x.id === w.id ? { ...x, runs: x.runs + 1, lastRun: nowIso() } : x,
+      ),
+      ...(w.steps.some((s) => s.kind === "approve")
+        ? {
+            approvals: [
+              {
+                id: newId("APR"),
+                workflowId: w.id,
+                title: `Test run of ${w.name}`,
+                requesterId,
+                status: "Pending" as const,
+                createdAt: nowIso(),
+              },
+              ...db.approvals,
+            ],
+          }
+        : {}),
+    };
+  });
 }
 
 /** Link an incident to one problem, and take it off any other problem's list. */
 export function linkIncidentToProblem(incidentId: string, problemId: string): Promise<void> {
-  return mutate((db) => ({
-    incidents: db.incidents.map((i) => (i.id === incidentId ? { ...i, problemId } : i)),
-    problems: db.problems.map((p) => ({
-      ...p,
-      incidentIds:
-        p.id === problemId
-          ? [...new Set([...p.incidentIds, incidentId])]
-          : p.incidentIds.filter((x) => x !== incidentId),
-    })),
-  }));
+  return mutate((db) => {
+    allow(db, (a) => hasCapability(a, "tickets"), "link incidents to problems");
+    return {
+      incidents: db.incidents.map((i) => (i.id === incidentId ? { ...i, problemId } : i)),
+      problems: db.problems.map((p) => ({
+        ...p,
+        incidentIds:
+          p.id === problemId
+            ? [...new Set([...p.incidentIds, incidentId])]
+            : p.incidentIds.filter((x) => x !== incidentId),
+      })),
+    };
+  });
 }
 
 /** Raise a problem and point the incidents it groups at it. */
 export function raiseProblem(problem: Problem): Promise<void> {
-  return mutate((db) => ({
-    problems: [problem, ...db.problems],
-    incidents: db.incidents.map((i) =>
-      problem.incidentIds.includes(i.id) ? { ...i, problemId: problem.id } : i,
-    ),
-  }));
+  return mutate((db) => {
+    allow(db, (a) => hasCapability(a, "tickets"), "raise problems");
+    return {
+      problems: [problem, ...db.problems],
+      incidents: db.incidents.map((i) =>
+        problem.incidentIds.includes(i.id) ? { ...i, problemId: problem.id } : i,
+      ),
+    };
+  });
 }
 
-/** Mark one notification read, or all of them when no id is given. */
+/**
+ * Mark one notification read, or all of them when no id is given. No permission check: the bell is
+ * one shared inbox with no owner per notification, and every signed-in user may clear it.
+ */
 export function markNotificationsRead(id?: string): Promise<void> {
   return mutate((db) => ({
     notifications: db.notifications.map((n) => (!id || n.id === id ? { ...n, read: true } : n)),
@@ -247,13 +279,16 @@ export function markNotificationsRead(id?: string): Promise<void> {
 
 /** Simulated failover: the standby node becomes primary and the old primary becomes standby. */
 export function swapHaRoles(primaryId: string, standbyId: string): Promise<void> {
-  return mutate((db) => ({
-    haNodes: db.haNodes.map((n) =>
-      n.id === standbyId
-        ? { ...n, role: "Primary" as const, cpu: 38, lagMs: 0 }
-        : n.id === primaryId
-          ? { ...n, role: "Standby" as const }
-          : n,
-    ),
-  }));
+  return mutate((db) => {
+    allow(db, (a) => hasCapability(a, "admin"), "run a failover");
+    return {
+      haNodes: db.haNodes.map((n) =>
+        n.id === standbyId
+          ? { ...n, role: "Primary" as const, cpu: 38, lagMs: 0 }
+          : n.id === primaryId
+            ? { ...n, role: "Standby" as const }
+            : n,
+      ),
+    };
+  });
 }
