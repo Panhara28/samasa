@@ -565,6 +565,21 @@ describe("rollback when writes overlap (replay)", () => {
         expect(heard).toEqual([]);
       });
 
+      it("still rejects with the write's own error if a listener throws", async () => {
+        const { ci, allow } = setup();
+        const heard: ApiError[][] = [];
+        const stopBad = onWritesUndone(() => {
+          throw new Error("listener bug");
+        });
+        const stop = onWritesUndone((reasons) => heard.push(reasons));
+        const [granted] = await grantFailsAfterDelete(allow, ci.id);
+        stopBad();
+        stop();
+        expect(granted).toMatchObject(NETWORK_ERROR);
+        expect(heard).toHaveLength(1); // the next listener still heard it
+        expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
+      });
+
       it("stops telling a listener once it stops listening", async () => {
         const { ci, allow } = setup();
         const heard: ApiError[][] = [];

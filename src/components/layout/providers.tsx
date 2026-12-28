@@ -30,7 +30,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             ? t("A change was undone")
             : `${reasons.length} ${t("changes were undone")}`,
           {
-            description: `${t("A change it relied on failed, so it is no longer allowed.")} ${reasons.map((r) => r.message).join(" ")}`,
+            description: `${t("A change it relied on failed, so it is no longer allowed.")} ${[...new Set(reasons.map((r) => r.message))].join(" ")}`,
             duration: 10_000,
           },
         ),

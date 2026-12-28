@@ -187,7 +187,13 @@ export async function mutate(apply: Apply): Promise<void> {
     }
     if (replayed) {
       setDb(replayed);
-      if (undone.length) for (const listener of undoneListeners) listener(undone);
+      for (const listener of undone.length ? undoneListeners : []) {
+        try {
+          listener(undone);
+        } catch {
+          // A listener's own error must not hide why this write failed.
+        }
+      }
     } else {
       writes = []; // the base is out of date, so nothing pending can be replayed
       for (const key of Object.keys(after) as CollectionKey[])
