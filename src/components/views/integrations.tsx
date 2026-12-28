@@ -24,15 +24,15 @@ import {
   apiKeysApi,
   getDb,
   integrationsApi,
-  mutate,
   newId,
   nowIso,
   sleep,
+  syncIntegration,
   usersApi,
 } from "@/lib/api";
 import { fmtAgo, fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Database, Integration, MonitorHealth } from "@/types";
+import type { Database, Integration } from "@/types";
 
 const KEYS = ["integrations", "apiKeys", "users", "roles", "cis"] as const;
 type Data = Pick<Database, (typeof KEYS)[number]>;
@@ -43,34 +43,6 @@ const GROUPS = [
   "Virtualization & Cloud",
   "Notifications",
 ] as const;
-
-/** Simulated sync. Monitoring connectors also refresh the health shown on CIs. */
-const sync = (i: Integration) =>
-  mutate((db) => {
-    const integrations = db.integrations.map((x) =>
-      x.id === i.id
-        ? {
-            ...x,
-            lastSync: nowIso(),
-            synced:
-              i.group === "Directory"
-                ? db.users.filter((u) => u.source === "LDAP").length
-                : x.synced + 1,
-          }
-        : x,
-    );
-    if (i.group !== "Monitoring") return { integrations };
-    const roll = (): MonitorHealth => {
-      const n = Math.random();
-      return n < 0.04 ? "critical" : n < 0.13 ? "warning" : "ok";
-    };
-    return {
-      integrations,
-      cis: db.cis.map((c) =>
-        c.status === "Active" && Math.random() < 0.3 ? { ...c, health: roll() } : c,
-      ),
-    };
-  });
 
 function IntegrationCard({ i, onConnect }: { i: Integration; onConnect: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -113,7 +85,7 @@ function IntegrationCard({ i, onConnect }: { i: Integration; onConnect: () => vo
                 disabled={busy}
                 onClick={() =>
                   void run(
-                    () => sync(i),
+                    () => syncIntegration(i),
                     "Test message sent (simulated)",
                     `${i.name}: ${i.endpoint}`,
                   )
@@ -128,7 +100,7 @@ function IntegrationCard({ i, onConnect }: { i: Integration; onConnect: () => vo
                 disabled={busy}
                 onClick={() =>
                   void run(
-                    () => sync(i),
+                    () => syncIntegration(i),
                     `${i.name} synced`,
                     i.group === "Monitoring" ? "CI health badges were refreshed." : undefined,
                   )
