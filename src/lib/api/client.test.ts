@@ -5,6 +5,7 @@ import { useSession } from "@/stores/session";
 import type { CI, CrudPermission, Database, Role } from "@/types";
 import { auditRow } from "./cis";
 import { ApiError, getDb, mutate, onWritesUndone, resource } from "./client";
+import { syncIntegration } from "./integrations";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 
@@ -239,6 +240,28 @@ describe("rollback when writes overlap (replay)", () => {
       ),
     }));
   const owner = () => getDb().roles.find((r) => r.id === "owner")!;
+
+  it("keeps the health a Monitoring sync showed when an earlier write fails", async () => {
+    const monitor = getDb().integrations.find((x) => x.group === "Monitoring")!;
+    const healthBefore = getDb().cis.map((c) => c.health);
+    // The first round trip fails; after that, a seeded sequence feeds the sync's random rolls.
+    let seed = 7;
+    vi.spyOn(Math, "random")
+      .mockReturnValueOnce(0)
+      .mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+    const failed = mutate((db) => ({
+      users: db.users.map((u) => (u.id === "U-01" ? { ...u, team: "Doomed" } : u)),
+    })).catch((e: unknown) => e);
+    useSession.setState({ simulateErrors: false }); // the sync itself succeeds
+    const synced = syncIntegration(monitor);
+    const shown = getDb().cis.map((c) => c.health);
+    expect(shown).not.toEqual(healthBefore); // the sync did change some CIs
+
+    expect(await failed).toMatchObject(NETWORK_ERROR);
+    await synced;
+    expect(getDb().users.find((u) => u.id === "U-01")!.team).not.toBe("Doomed");
+    expect(getDb().cis.map((c) => c.health)).toEqual(shown); // replayed with the same rolls
+  });
 
   it("drops a failed permission grant but keeps a revoke made while it was pending", async () => {
     const [a, b] = Object.keys(owner().permissions);
