@@ -579,6 +579,31 @@ describe("rollback when writes overlap (replay)", () => {
       expect(getDb().cis.some((c) => c.name === "first-fails")).toBe(false);
     });
 
+    it("never gives a moved CI the id another CI in its batch keeps", async () => {
+      const { createCis, deleteCis } = await import("./cis");
+      const highest = [...getDb().cis].sort((a, b) => num(b.id) - num(a.id))[0];
+      const h = num(highest.id);
+      let batch: CI[] = [];
+      await overlapping(
+        [true, () => deleteCis([highest.id]).then(() => undefined)],
+        [
+          false,
+          async () => {
+            batch = await createCis([ciInput("batch-a"), ciInput("batch-b")]);
+          },
+        ],
+      );
+      // First run (without the highest CI): a = h, b = h + 1. The replay brings the highest back,
+      // so a must move, and b keeps h + 1: a must not take it.
+      const [a, b] = batch;
+      expect(num(b.id)).toBe(h + 1);
+      expect(num(a.id)).toBe(h + 2);
+      expect(getDb().cis.find((c) => c.id === b.id)?.name).toBe("batch-b");
+      expect(getDb().cis.find((c) => c.id === a.id)?.name).toBe("batch-a");
+      const ids = getDb().cis.map((c) => c.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
     it("returns the stored rows for a plain create", async () => {
       const { createCis } = await import("./cis");
       network.succeed();

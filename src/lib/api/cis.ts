@@ -93,17 +93,28 @@ export async function createCis(inputs: CiInput[]): Promise<CI[]> {
     assertAllowed(d, "create", inputs);
     const taken = new Set(d.cis.map((c) => c.id));
     let n = Math.max(0, ...d.cis.map((c) => Number(c.id.replace("CI-", "")) || 0));
-    const pick = (previous: string | undefined) => {
-      let id = previous;
-      while (!id || taken.has(id)) id = `CI-${String(++n).padStart(4, "0")}`;
+    // First every CI keeps its id from the last run if it is still free, then the others take new
+    // ones, so a CI that moves never takes the id another CI in the batch keeps.
+    const before = created;
+    const kept = inputs.map((_, i) => {
+      const id = before[i]?.id;
+      if (!id || taken.has(id)) return undefined;
+      taken.add(id);
+      return id;
+    });
+    const pick = (i: number) => {
+      const own = kept[i];
+      if (own) return own;
+      let id: string;
+      do id = `CI-${String(++n).padStart(4, "0")}`;
+      while (taken.has(id));
       taken.add(id);
       return id;
     };
-    const before = created;
     created = inputs.map((input, i) =>
       score(d, {
         ...input,
-        id: pick(before[i]?.id),
+        id: pick(i),
         completenessScore: 0,
         createdAt: nowIso(),
         lastSeen: nowIso(),
