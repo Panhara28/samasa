@@ -1,13 +1,18 @@
+import { completeness } from "@/lib/domain";
 import type {
+  BusinessService,
   CI,
+  CIType,
   ChangeState,
   DiscoveredDevice,
   DriftEvent,
+  Problem,
+  Workflow,
   ReconciliationConflict,
   ScanRun,
 } from "@/types";
 import { updateCi } from "./cis";
-import { actorIn, ApiError, getDb, mutate, nowIso, resource } from "./client";
+import { actorIn, ApiError, getDb, mutate, newId, nowIso, resource } from "./client";
 
 export const ciTypesApi = resource("ciTypes");
 export const incidentsApi = resource("incidents");
@@ -116,5 +121,139 @@ export async function resolveDrift(
               : b,
           )
         : db.baselines,
+  }));
+}
+
+/**
+ * Save a CI type, new or changed. Completeness scores of its CIs follow the new attributes, and a
+ * new type gets permissions on every role: full for admin and manager, edit for owner, view for all.
+ */
+export function saveCiType(type: CIType): Promise<void> {
+  return mutate((db) => {
+    const isNew = !db.ciTypes.some((t) => t.id === type.id);
+    return {
+      ciTypes: isNew ? [...db.ciTypes, type] : db.ciTypes.map((t) => (t.id === type.id ? type : t)),
+      cis: db.cis.map((c) =>
+        c.typeId === type.id ? { ...c, completenessScore: completeness(c, type) } : c,
+      ),
+      ...(isNew
+        ? {
+            roles: db.roles.map((r) => {
+              const full = r.id === "admin" || r.id === "manager";
+              return {
+                ...r,
+                permissions: {
+                  ...r.permissions,
+                  [type.id]: {
+                    view: true,
+                    create: full,
+                    edit: full || r.id === "owner",
+                    delete: full,
+                  },
+                },
+              };
+            }),
+          }
+        : {}),
+    };
+  });
+}
+
+export function deleteCiType(id: string): Promise<void> {
+  return mutate((db) => ({ ciTypes: db.ciTypes.filter((t) => t.id !== id) }));
+}
+
+/** Save a business service and keep its CI's depends_on links in step with its supporting CIs. */
+export function saveService(s: BusinessService): Promise<void> {
+  return mutate((db) => {
+    const have = db.relationships.filter((r) => r.sourceId === s.ciId && r.type === "depends_on");
+    const extra = s.supportingCiIds
+      .filter((id) => !have.some((r) => r.targetId === id))
+      .map((targetId) => ({
+        id: newId("REL"),
+        sourceId: s.ciId,
+        targetId,
+        type: "depends_on" as const,
+        tenantId: s.tenantId,
+      }));
+    return {
+      services: db.services.some((x) => x.id === s.id)
+        ? db.services.map((x) => (x.id === s.id ? s : x))
+        : [...db.services, s],
+      relationships: [
+        ...db.relationships.filter(
+          (r) => !(have.includes(r) && !s.supportingCiIds.includes(r.targetId)),
+        ),
+        ...extra,
+      ],
+    };
+  });
+}
+
+/** A test run of a workflow. One with an approval step also raises a pending approval. */
+export function runWorkflow(w: Workflow, requesterId: string): Promise<void> {
+  return mutate((db) => ({
+    workflows: db.workflows.map((x) =>
+      x.id === w.id ? { ...x, runs: x.runs + 1, lastRun: nowIso() } : x,
+    ),
+    ...(w.steps.some((s) => s.kind === "approve")
+      ? {
+          approvals: [
+            {
+              id: newId("APR"),
+              workflowId: w.id,
+              title: `Test run of ${w.name}`,
+              requesterId,
+              status: "Pending" as const,
+              createdAt: nowIso(),
+            },
+            ...db.approvals,
+          ],
+        }
+      : {}),
+  }));
+}
+
+/** Link an incident to one problem, and take it off any other problem's list. */
+export function linkIncidentToProblem(incidentId: string, problemId: string): Promise<void> {
+  return mutate((db) => ({
+    incidents: db.incidents.map((i) => (i.id === incidentId ? { ...i, problemId } : i)),
+    problems: db.problems.map((p) => ({
+      ...p,
+      incidentIds:
+        p.id === problemId
+          ? [...new Set([...p.incidentIds, incidentId])]
+          : p.incidentIds.filter((x) => x !== incidentId),
+    })),
+  }));
+}
+
+/** Raise a problem and point the incidents it groups at it. */
+export function raiseProblem(problem: Problem): Promise<void> {
+  return mutate((db) => ({
+    problems: [problem, ...db.problems],
+    incidents: db.incidents.map((i) =>
+      problem.incidentIds.includes(i.id) ? { ...i, problemId: problem.id } : i,
+    ),
+  }));
+}
+
+/** Mark one notification read, or all of them when no id is given. */
+export function markNotificationsRead(id?: string): Promise<void> {
+  return mutate((db) => ({
+    notifications: db.notifications.map((n) => (!id || n.id === id ? { ...n, read: true } : n)),
+  }));
+}
+
+/** Simulated failover: the standby node becomes primary and the old primary becomes standby. */
+export function swapHaRoles(primaryId: string, standbyId: string): Promise<void> {
+  return mutate((db) => ({
+    haNodes: db.haNodes.map((n) =>
+      n.id === standbyId
+        ? { ...n, role: "Primary" as const, cpu: 38, lagMs: 0 }
+        : n.id === primaryId
+          ? { ...n, role: "Standby" as const }
+          : n,
+    ),
   }));
 }

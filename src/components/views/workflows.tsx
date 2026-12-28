@@ -27,7 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
-import { approvalsApi, mutate, newId, nowIso, workflowsApi } from "@/lib/api";
+import { approvalsApi, newId, nowIso, runWorkflow, workflowsApi } from "@/lib/api";
 import { fmtAgo } from "@/lib/format";
 import type { Database, Workflow, WorkflowStep } from "@/types";
 
@@ -75,27 +75,7 @@ function Workflows({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const pending = data.approvals.filter((a) => a.status === "Pending");
   const run = (w: Workflow) =>
     void runAction(
-      () =>
-        mutate((db) => ({
-          workflows: db.workflows.map((x) =>
-            x.id === w.id ? { ...x, runs: x.runs + 1, lastRun: nowIso() } : x,
-          ),
-          ...(w.steps.some((s) => s.kind === "approve")
-            ? {
-                approvals: [
-                  {
-                    id: newId("APR"),
-                    workflowId: w.id,
-                    title: `Test run of ${w.name}`,
-                    requesterId: user.id,
-                    status: "Pending" as const,
-                    createdAt: nowIso(),
-                  },
-                  ...db.approvals,
-                ],
-              }
-            : {}),
-        })),
+      () => runWorkflow(w, user.id),
       "Test run finished",
       w.steps.some((s) => s.kind === "approve")
         ? "An approval is waiting in the inbox."

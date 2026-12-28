@@ -35,7 +35,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
-import { getActor, getDb, incidentsApi, mutate, newId, nextTicketId, nowIso } from "@/lib/api";
+import {
+  getActor,
+  getDb,
+  incidentsApi,
+  linkIncidentToProblem,
+  newId,
+  nextTicketId,
+  nowIso,
+} from "@/lib/api";
 import { fmtAgo, fmtDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import {
@@ -182,21 +190,7 @@ function IncidentSheet({ inc, data, onClose }: { inc: Incident; data: Data; onCl
   const save = (patch: Partial<Incident>, msg: string) =>
     void runAction(() => incidentsApi.update(inc.id, patch), msg, inc.id);
   const setProblem = (problemId: string) =>
-    void runAction(
-      () =>
-        mutate((db) => ({
-          incidents: db.incidents.map((i) => (i.id === inc.id ? { ...i, problemId } : i)),
-          problems: db.problems.map((p) => ({
-            ...p,
-            incidentIds:
-              p.id === problemId
-                ? [...new Set([...p.incidentIds, inc.id])]
-                : p.incidentIds.filter((x) => x !== inc.id),
-          })),
-        })),
-      "Linked to problem",
-      problemId,
-    );
+    void runAction(() => linkIncidentToProblem(inc.id, problemId), "Linked to problem", problemId);
   return (
     <Sheet
       open
