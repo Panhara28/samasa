@@ -119,6 +119,19 @@ function rollback<K extends CollectionKey>(key: K, before: Database, after: Data
   setDb({ ...getDb(), [key]: [...removed, ...kept] });
 }
 
+type UndoneListener = (reasons: ApiError[]) => void;
+const undoneListeners = new Set<UndoneListener>();
+
+/**
+ * Hear about writes that had already reported success and were then undone by a replay: an earlier
+ * write they relied on (say, a permission grant) failed, so their own check now says no. The
+ * listener gets each one's reason. Returns a function that stops listening.
+ */
+export function onWritesUndone(listener: UndoneListener): () => void {
+  undoneListeners.add(listener);
+  return () => undoneListeners.delete(listener);
+}
+
 /**
  * Optimistic write: applied at once, confirmed after the simulated round trip, undone on failure.
  *
@@ -144,6 +157,7 @@ export async function mutate(apply: Apply): Promise<void> {
     if (write.refused) throw write.refused;
     const rest = writes.filter((w) => w !== write);
     let replayed: Database | null = null;
+    let undone: ApiError[] = [];
     if (writes.includes(write) && getDb() === lastSet && base) {
       const refused = new Map<Write, ApiError>();
       try {
@@ -167,10 +181,19 @@ export async function mutate(apply: Apply): Promise<void> {
         // Only now: if the replay gave up, these writes were never dropped.
         for (const [w, e] of refused) w.refused = e;
         writes = rest.filter((w) => !refused.has(w));
+        // Those still waiting reject with the 403 themselves; these had already reported success.
+        undone = [...refused].filter(([w]) => w.ok).map(([, e]) => e);
       }
     }
     if (replayed) {
       setDb(replayed);
+      for (const listener of undone.length ? undoneListeners : []) {
+        try {
+          listener(undone);
+        } catch {
+          // A listener's own error must not hide why this write failed.
+        }
+      }
     } else {
       writes = []; // the base is out of date, so nothing pending can be replayed
       for (const key of Object.keys(after) as CollectionKey[])
