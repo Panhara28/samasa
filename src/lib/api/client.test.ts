@@ -4,7 +4,7 @@ import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
 import type { CI, CrudPermission, Database, Role } from "@/types";
 import { auditRow } from "./cis";
-import { ApiError, getDb, mutate, resource } from "./client";
+import { ApiError, getDb, mutate, onWritesUndone, resource } from "./client";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 
@@ -501,6 +501,77 @@ describe("rollback when writes overlap (replay)", () => {
       // so it must report success, not a refusal.
       expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
       expect(deleted).toBeUndefined();
+    });
+
+    describe("telling the page about a write undone after it succeeded", () => {
+      const setup = () => {
+        const ci = getDb().cis[0];
+        const perm = (r: Role, del: boolean) => ({
+          ownOnly: false,
+          permissions: {
+            ...r.permissions,
+            [ci.typeId]: { ...r.permissions[ci.typeId], delete: del },
+          },
+        });
+        signInAs("readonly", (r) => perm(r, false));
+        return { ci, allow: (r: Role) => perm(r, true) };
+      };
+
+      /**
+       * The grant waits long and fails, the delete waits short and succeeds, so the delete has
+       * already reported success when the grant fails. Math.random() is read for each wait and then
+       * for each failure roll, in the order they happen.
+       */
+      async function grantFailsAfterDelete(allow: (r: Role) => Partial<Role>, ciId: string) {
+        const { deleteCis } = await import("./cis");
+        vi.useFakeTimers();
+        useSession.setState({ latency: true });
+        vi.spyOn(Math, "random")
+          .mockReturnValueOnce(0.99) // grant waits about 800 ms
+          .mockReturnValueOnce(0) // delete waits 300 ms
+          .mockReturnValueOnce(0.99) // delete: no failure
+          .mockReturnValueOnce(0); // grant: fails
+        const grantP = grant("readonly", allow).catch((e: unknown) => e);
+        const deleteP = deleteCis([ciId]).catch((e: unknown) => e);
+        await vi.runAllTimersAsync();
+        return Promise.all([grantP, deleteP]);
+      }
+
+      it("reports it with the reason, and undoes it", async () => {
+        const { ci, allow } = setup();
+        const heard: ApiError[][] = [];
+        const stop = onWritesUndone((reasons) => heard.push(reasons));
+        const [granted, deleted] = await grantFailsAfterDelete(allow, ci.id);
+        stop();
+        expect(granted).toMatchObject(NETWORK_ERROR);
+        expect(typeof deleted).toBe("function"); // it had succeeded: the caller got its Undo
+        expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true); // ...but it is undone now
+        expect(heard).toHaveLength(1);
+        expect(heard[0]).toEqual([expect.objectContaining({ status: 403 })]);
+        expect(heard[0][0].message).toContain("cannot delete");
+      });
+
+      it("stays quiet for a dropped write that was still waiting (it rejects instead)", async () => {
+        const { deleteCis } = await import("./cis");
+        const { ci, allow } = setup();
+        const heard: ApiError[][] = [];
+        const stop = onWritesUndone((reasons) => heard.push(reasons));
+        const [, deleted] = await overlapping(
+          [true, () => grant("readonly", allow)],
+          [false, () => deleteCis([ci.id]).then(() => undefined)],
+        );
+        stop();
+        expect(deleted).toMatchObject({ status: 403 });
+        expect(heard).toEqual([]);
+      });
+
+      it("stops telling a listener once it stops listening", async () => {
+        const { ci, allow } = setup();
+        const heard: ApiError[][] = [];
+        onWritesUndone((reasons) => heard.push(reasons))();
+        await grantFailsAfterDelete(allow, ci.id);
+        expect(heard).toEqual([]);
+      });
     });
 
     it("refuses Undo of a delete for a role that may not create the CI", async () => {
