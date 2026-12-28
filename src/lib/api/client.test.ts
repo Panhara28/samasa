@@ -529,6 +529,44 @@ describe("rollback when writes overlap (replay)", () => {
     });
   });
 
+  describe("createCis ids on replay", () => {
+    const num = (id: string) => Number(id.replace("CI-", ""));
+    const ciInput = (name: string) => {
+      const ci = getDb().cis[0];
+      return { ...ci, name, ipAddress: "", attributes: {} };
+    };
+
+    it("gives a new CI a free id when a failed delete brings back the highest one", async () => {
+      const { createCis, deleteCis } = await import("./cis");
+      const highest = [...getDb().cis].sort((a, b) => num(b.id) - num(a.id))[0];
+      let created: CI[] = [];
+      const [deleted, made] = await overlapping(
+        [true, () => deleteCis([highest.id]).then(() => undefined)],
+        [
+          false,
+          async () => {
+            created = await createCis([ciInput("replay-id")]);
+          },
+        ],
+      );
+      expect(deleted).toMatchObject(NETWORK_ERROR);
+      expect(made).toBeUndefined();
+      const ids = getDb().cis.map((c) => c.id);
+      expect(new Set(ids).size).toBe(ids.length); // no duplicate ids
+      expect(getDb().cis.find((c) => c.id === highest.id)).toEqual(highest);
+      // The caller gets the id the store really holds.
+      expect(getDb().cis.find((c) => c.id === created[0].id)?.name).toBe("replay-id");
+      expect(num(created[0].id)).toBe(num(highest.id) + 1);
+    });
+
+    it("returns the stored rows for a plain create", async () => {
+      const { createCis } = await import("./cis");
+      network.succeed();
+      const [ci] = await createCis([ciInput("plain-create")]);
+      expect(getDb().cis.find((c) => c.id === ci.id)).toEqual(ci);
+    });
+  });
+
   describe("deleteCis undo after a replay", () => {
     it("restores the CI as it really was, not with a failed edit", async () => {
       const { deleteCis, updateCi } = await import("./cis");
