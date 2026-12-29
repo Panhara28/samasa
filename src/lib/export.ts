@@ -12,7 +12,6 @@ export function downloadFile(name: string, content: string, mime = "text/csv;cha
 
 export type Cell = string | number | boolean | null;
 
-/** True for text a spreadsheet would run as a formula (CSV injection). */
 /**
  * Text a spreadsheet may run as a formula: it starts with a tab or carriage return, or its first
  * character after any whitespace (non-breaking and full-width spaces included) is = + - @ or the
@@ -30,6 +29,14 @@ export const personRef = (u: Pick<User, "name" | "email">) =>
 
 /** Prefix cells a spreadsheet would run as a formula. */
 const safe = (v: Cell): Cell => (isFormulaLike(v) ? `'${v}` : v);
+
+/**
+ * Undo the guard on a value read back from one of our files: drop one leading `'` when what follows
+ * is formula-like, so exporting and re-importing gives back the same value. Any other `'` is the
+ * user's own and stays.
+ */
+export const unguard = (v: string): string =>
+  v.startsWith("'") && isFormulaLike(v.slice(1)) ? v.slice(1) : v;
 
 /**
  * Build CSV text from rows. The first row's keys are the header. Every value and header cell goes
