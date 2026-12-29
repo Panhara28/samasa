@@ -7,8 +7,9 @@ export const ALL_TENANTS = "all";
 export const SHARED_DATA = "shared";
 
 /**
- * Collections without a tenant whose rows affect every tenant. Notifications (one shared inbox) and saved
- * views (anyone may save one) are left out on purpose.
+ * Collections without a tenant whose rows affect every tenant. Notifications (which follow their own
+ * optional `tenantId`; without one they are for everyone) and saved views (anyone may save one) are left
+ * out on purpose.
  */
 export const SHARED_COLLECTIONS: ReadonlySet<CollectionKey> = new Set<CollectionKey>([
   "ciTypes",

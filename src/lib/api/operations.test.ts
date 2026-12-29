@@ -356,6 +356,15 @@ describe("permission checks", () => {
 
   it("markNotificationsRead works for every role, even Read-only, on the user's own tenants", async () => {
     as("U-06"); // Head Office
+    // Make sure one unread notification is Regional Branches', whatever the seed drew.
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        notifications: s.db.notifications.map((n, i) =>
+          i === 0 ? { ...n, tenantId: "T-2", read: false } : n,
+        ),
+      },
+    }));
     const before = getDb().notifications;
     await markNotificationsRead();
     for (const n of getDb().notifications) {
