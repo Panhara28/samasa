@@ -32,11 +32,13 @@ export const SHARED_COLLECTIONS: ReadonlySet<CollectionKey> = new Set<Collection
 /** The CI-list fields of shared rows that follow CIs being deleted or restored. */
 const CI_LISTS = ["affectedCiIds"] as const;
 
-type Member = Pick<User, "tenantIds">;
+type Member = Pick<User, "tenantIds" | "allTenants">;
 
 /** The tenants a user may work in, or null when they may work in every tenant. */
 export function userTenants(user: Member): ReadonlySet<string> | null {
-  return user.tenantIds.length ? new Set(user.tenantIds) : null;
+  // Only the explicit flag means every tenant: an empty list means none, so removing tenants never
+  // makes a user global.
+  return user.allTenants ? null : new Set(user.tenantIds);
 }
 
 /** May the user see and change rows of this tenant? Rows without a tenant are shared by everyone. */
@@ -90,6 +92,7 @@ type Row = {
   id?: string;
   tenantId?: string;
   tenantIds?: string[];
+  allTenants?: boolean;
   ciId?: string;
   ciIds?: string[];
   supportingCiIds?: string[];
@@ -128,7 +131,7 @@ const ciRefs = (row: Row): string[] =>
 /** The tenants one row belongs to: a tenant row is its own; a user row covers the tenants it grants. */
 function tenantsOfRow(key: CollectionKey, row: Row): string[] | "every" | "none" {
   if (key === "tenants") return row.id ? [row.id] : "none";
-  if (key === "users") return row.tenantIds?.length ? row.tenantIds : "every";
+  if (key === "users") return row.allTenants ? "every" : (row.tenantIds ?? []);
   // An empty tenant is no tenant: on rows that need one, it would be outside everyone's tenants.
   if (!row.tenantId) return TENANT_ROWS.has(key) ? "every" : "none";
   return [row.tenantId];

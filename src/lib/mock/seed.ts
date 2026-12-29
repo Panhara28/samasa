@@ -276,6 +276,7 @@ export function createSeed(now: Date = new Date()): Database {
     source: i % 3 === 0 ? "Local" : "LDAP",
     lastLogin: ago(r.int(0, 20) + r.next()),
     // Admins, managers and auditors work across tenants; the others in one.
+    allTenants: ["admin", "manager", "auditor"].includes(roleId),
     tenantIds: ["admin", "manager", "auditor"].includes(roleId)
       ? []
       : [REGIONAL_STAFF.has(i + 1) ? "T-2" : "T-1"],
@@ -283,7 +284,7 @@ export function createSeed(now: Date = new Date()): Database {
   const owners = users.filter((u) => ["owner", "manager", "admin"].includes(u.roleId));
   /** People who may work in a tenant: rows are only given to them (a pick still takes one roll). */
   const inTenant = (list: User[], tenantId: string) =>
-    list.filter((u) => !u.tenantIds.length || u.tenantIds.includes(tenantId));
+    list.filter((u) => u.allTenants || u.tenantIds.includes(tenantId));
 
   // ── Configuration items ───────────────────────────────────────────────────
   const cis: CI[] = [];

@@ -33,10 +33,11 @@ const SAMPLE_PEOPLE = ["Sokha Chan", "Dara Kim", "Sreymom Ly", "Lina Torres", "P
  * who does.
  */
 export function importSample(
-  users: Pick<User, "name" | "email" | "active" | "tenantIds">[],
+  users: Pick<User, "name" | "email" | "active" | "tenantIds" | "allTenants">[],
   tenantId?: string,
 ): string {
-  const fits = (u: Pick<User, "tenantIds">) => tenantId === undefined || canUseTenant(u, tenantId);
+  const fits = (u: Pick<User, "tenantIds" | "allTenants">) =>
+    tenantId === undefined || canUseTenant(u, tenantId);
   const known = new Set(users.filter(fits).map((u) => u.name));
   const active = users.filter((u) => u.active && fits(u));
   const owner = new Map(

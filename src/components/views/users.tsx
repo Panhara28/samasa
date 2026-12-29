@@ -59,14 +59,16 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const { options: myTenants, forNew } = useTenant();
   // Only someone who works in every tenant can give a user every tenant.
   const tenantChoices = [
-    ...(actor.tenantIds.length ? [] : [{ value: ALL_TENANTS, label: "All tenants" }]),
+    ...(actor.allTenants ? [{ value: ALL_TENANTS, label: "All tenants" }] : []),
     ...myTenants.map((x) => ({ value: x.id, label: x.name })),
   ];
-  const toIds = (v: string) => (v === ALL_TENANTS ? [] : [v]);
+  const toTenants = (v: string): Pick<User, "allTenants" | "tenantIds"> =>
+    v === ALL_TENANTS ? { allTenants: true, tenantIds: [] } : { allTenants: false, tenantIds: [v] };
   const tenantLabel = (u: User) =>
-    u.tenantIds.length
-      ? u.tenantIds.map((id) => data.tenants.find((x) => x.id === id)?.name ?? id).join(", ")
-      : "All tenants";
+    u.allTenants
+      ? "All tenants"
+      : u.tenantIds.map((id) => data.tenants.find((x) => x.id === id)?.name ?? id).join(", ") ||
+        "No tenant";
   // An empty tenant means "the header's default", read when the user is saved.
   const blank = { name: "", email: "", roleId: "readonly", team: "", tenant: "" };
   const [f, setF] = useState(blank);
@@ -102,7 +104,7 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
       active: true,
       source: "Local",
       lastLogin: null,
-      tenantIds: toIds(f.tenant || forNew),
+      ...toTenants(f.tenant || forNew),
     };
     void runAction(() => usersApi.create(u), "User added", u.name);
     setAdding(false);
@@ -178,17 +180,17 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                 cell: (u) =>
                   u.tenantIds.length > 1 ||
                   u.tenantIds.some((id) => !myTenants.some((x) => x.id === id)) ||
-                  (!u.tenantIds.length && actor.tenantIds.length) ? (
+                  (u.allTenants && !actor.allTenants) ? (
                     tenantLabel(u)
                   ) : (
                     <SimpleSelect
                       label={`Tenants of ${u.name}`}
                       className="w-44"
                       disabled={u.id === me}
-                      value={u.tenantIds[0] ?? ALL_TENANTS}
+                      value={u.allTenants ? ALL_TENANTS : (u.tenantIds[0] ?? "")}
                       onChange={(v) =>
                         void runAction(
-                          () => usersApi.update(u.id, { tenantIds: toIds(v) }),
+                          () => usersApi.update(u.id, toTenants(v)),
                           "Tenants changed",
                           u.name,
                         )

@@ -423,7 +423,9 @@ describe("rollback when writes overlap (replay)", () => {
       useDb.setState((s) => ({
         db: {
           ...s.db,
-          users: s.db.users.map((x) => (x.id === u.id ? { ...x, tenantIds: [] } : x)),
+          users: s.db.users.map((x) =>
+            x.id === u.id ? { ...x, allTenants: true, tenantIds: [] } : x,
+          ),
           roles: s.db.roles.map((r) => (r.id === roleId ? { ...r, ...changes(r) } : r)),
         },
       }));
@@ -749,7 +751,7 @@ describe("rollback when writes overlap (replay)", () => {
       // Owned by no one or by someone of every tenant, so the move itself is allowed.
       const everywhere = new Set(
         getDb()
-          .users.filter((u) => !u.tenantIds.length)
+          .users.filter((u) => u.allTenants)
           .map((u) => u.id),
       );
       const ci = getDb().cis.find((c) => !c.ownerId || everywhere.has(c.ownerId))!;
