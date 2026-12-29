@@ -1,3 +1,4 @@
+import { canUseTenant } from "@/lib/tenancy";
 import Papa from "papaparse";
 import { describe, expect, it } from "vitest";
 import { createEmpty } from "@/lib/mock/empty";
@@ -75,5 +76,17 @@ describe("importSample", () => {
 
   it("still builds when nobody is active", () => {
     expect(parse(importSample([user("Gone", { active: false })])).data).toHaveLength(6);
+  });
+
+  it("uses only people who work in the tenant the rows go to", () => {
+    const db = createSeed(NOW);
+    for (const tenantId of ["T-1", "T-2"]) {
+      const fits = new Set(
+        db.users.filter((u) => u.active && canUseTenant(u, tenantId)).map((u) => u.name),
+      );
+      for (const row of parse(importSample(db.users, tenantId)).data) {
+        expect(fits.has(row.Responsible), `${row.Responsible} in ${tenantId}`).toBe(true);
+      }
+    }
   });
 });

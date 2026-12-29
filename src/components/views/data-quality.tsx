@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { Pencil, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import { CiLink, Meter, SimpleSelect, Stat, UserName } from "@/components/cmdb/controls";
@@ -100,7 +101,7 @@ function Quality({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                   void runAction(() => updateCi(c.id, { ownerId: v }), "Owner assigned", c.name)
                 }
                 options={data.users
-                  .filter((u) => u.active)
+                  .filter((u) => u.active && canUseTenant(u, c.tenantId))
                   .map((u) => ({ value: u.id, label: u.name }))}
               />
             )}

@@ -190,7 +190,7 @@ function ServiceForm({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!f.name.trim() || busy} onClick={() => void save()}>
+          <Button disabled={!f.name.trim() || !f.ownerId || busy} onClick={() => void save()}>
             Save service
           </Button>
         </DialogFooter>
