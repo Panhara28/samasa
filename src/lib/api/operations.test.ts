@@ -98,6 +98,47 @@ describe("saveService", () => {
     expect(others(getDb())).toEqual(others(db0));
   });
 
+  it("records each added and removed link in the audit trail of the service's CI", async () => {
+    useSession.setState({ userId: "U-02" });
+    const db0 = getDb();
+    const s = db0.services.find((x) => x.supportingCiIds.length > 0)!;
+    const name = (id: string) => db0.cis.find((c) => c.id === id)!.name;
+    const dropped = s.supportingCiIds[0];
+    const added = db0.cis.find((c) => c.id !== s.ciId && !s.supportingCiIds.includes(c.id))!.id;
+
+    await saveService({ ...s, supportingCiIds: [...s.supportingCiIds.slice(1), added] });
+    const rows = getDb().audit.slice(0, getDb().audit.length - db0.audit.length);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ciId: s.ciId,
+          action: "relate",
+          field: "depends_on",
+          oldValue: null,
+          newValue: name(added),
+          userId: "U-02",
+        }),
+        expect.objectContaining({
+          ciId: s.ciId,
+          action: "relate",
+          field: "depends_on",
+          oldValue: name(dropped),
+          newValue: null,
+          userId: "U-02",
+        }),
+      ]),
+    );
+    expect(getDb().audit.slice(rows.length)).toEqual(db0.audit); // older rows untouched
+  });
+
+  it("records nothing when the links do not change", async () => {
+    const s = getDb().services[0];
+    const audit = getDb().audit;
+    await saveService({ ...s, name: "Renamed only" });
+    expect(getDb().audit).toEqual(audit);
+  });
+
   it("adds a service that is new", async () => {
     const s = { ...getDb().services[0], id: "SVC-NEW", supportingCiIds: [] };
     await saveService(s);
