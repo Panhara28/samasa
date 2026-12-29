@@ -3,6 +3,34 @@ import type { CollectionKey, Database, Tenant, User } from "@/types";
 /** The header's "All tenants" choice. For a user limited to some tenants it means all of theirs. */
 export const ALL_TENANTS = "all";
 
+/** What `tenantOutside` returns for a change to shared data, which only users of every tenant may make. */
+export const SHARED_DATA = "shared";
+
+/**
+ * Collections without a tenant whose rows affect every tenant. Notifications (one shared inbox) and saved
+ * views (anyone may save one) are left out on purpose.
+ */
+export const SHARED_COLLECTIONS: ReadonlySet<CollectionKey> = new Set<CollectionKey>([
+  "ciTypes",
+  "roles",
+  "precedence",
+  "vulnerabilities",
+  "integrations",
+  "apiKeys",
+  "workflows",
+  "approvals",
+  "backups",
+  "credentials",
+  "haNodes",
+  "objectives",
+  "auditSlots",
+  "training",
+  "policies",
+]);
+
+/** The CI-list fields of shared rows that follow CIs being deleted or restored. */
+const CI_LISTS = ["affectedCiIds"] as const;
+
 type Member = Pick<User, "tenantIds">;
 
 /** The tenants a user may work in, or null when they may work in every tenant. */
@@ -119,10 +147,40 @@ export function tenantOutside(
     }
     return null;
   };
+  /**
+   * A shared row may only change by gaining or losing CIs of the user's tenants (as when one of their CIs
+   * is deleted or restored); anything else about shared data is for users of every tenant.
+   */
+  const onlyOwnCis = (was: Row, row: Row): boolean => {
+    const keys = new Set([...Object.keys(was), ...Object.keys(row)]) as Set<keyof Row>;
+    for (const k of keys) {
+      if (JSON.stringify(was[k]) === JSON.stringify(row[k])) continue;
+      if (!(CI_LISTS as readonly string[]).includes(k)) return false;
+      const a: unknown = was[k];
+      const b: unknown = row[k];
+      const list = (v: unknown): v is string[] =>
+        Array.isArray(v) && v.every((x) => typeof x === "string");
+      if (!list(a) || !list(b) || new Set(b).size !== b.length) return false;
+      // Only the user's own CIs may come or go; the others stay exactly as they were, in order.
+      const theirs = (ids: string[]) => ids.filter((id) => !mine.has(ciTenant.get(id) ?? ""));
+      if (JSON.stringify(theirs(a)) !== JSON.stringify(theirs(b))) return false;
+    }
+    return true;
+  };
   for (const key of Object.keys(changes) as CollectionKey[]) {
     const next = changes[key] as Row[] | undefined;
     const prev = before[key] as Row[];
     if (!next || next === prev) continue;
+    if (SHARED_COLLECTIONS.has(key)) {
+      // Same rows, same order (precedence is the order): only a row's own CI list may change.
+      if (next.length !== prev.length) return SHARED_DATA;
+      for (const [i, row] of next.entries()) {
+        const was = prev[i];
+        if (row === was) continue;
+        if (row.id !== was.id || !onlyOwnCis(was, row)) return SHARED_DATA;
+      }
+      continue;
+    }
     const old = new Map<unknown, Row>();
     prev.forEach((row, i) => old.set(row.id ?? i, row));
     const kept = new Set<Row>();

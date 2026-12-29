@@ -1,5 +1,6 @@
 import type { Integration, MonitorHealth } from "@/types";
-import { mutate, nowIso } from "./client";
+import { hasCapability } from "@/lib/rbac";
+import { actorIn, ApiError, mutate, nowIso } from "./client";
 
 /**
  * Simulated sync. Monitoring connectors also refresh the health shown on CIs.
@@ -14,6 +15,9 @@ export function syncIntegration(i: Integration) {
     return n < 0.04 ? "critical" : n < 0.13 ? "warning" : "ok";
   };
   return mutate((db) => {
+    const actor = actorIn(db);
+    if (!hasCapability(actor, "admin"))
+      throw new ApiError(`The ${actor.role.name} role cannot sync integrations.`, 403);
     const integrations = db.integrations.map((x) =>
       x.id === i.id
         ? {

@@ -2,7 +2,7 @@ import { useDb, useLoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
 import type { CollectionKey, Database } from "@/types";
 import type { Actor } from "@/lib/rbac";
-import { ALL_TENANTS, tenantOutside } from "@/lib/tenancy";
+import { ALL_TENANTS, SHARED_DATA, tenantOutside } from "@/lib/tenancy";
 
 export class ApiError extends Error {
   constructor(
@@ -88,6 +88,11 @@ function run(write: Write, db: Database): Database {
       throw new ApiError("Sign in again to save changes.", 401);
     const { user } = actorIn(db);
     const outside = tenantOutside(user, db, changes);
+    if (outside === SHARED_DATA)
+      throw new ApiError(
+        `${user.name} cannot change shared data. Only users who work in every tenant can.`,
+        403,
+      );
     if (outside) {
       const name =
         outside === ALL_TENANTS
