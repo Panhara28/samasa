@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import {
   Bell,
   Building2,
@@ -171,10 +172,9 @@ function NotificationBell() {
 
 function TenantSwitcher() {
   const t = useT();
-  const tenants = useDb((s) => s.db.tenants);
-  const tenantId = useSession((s) => s.tenantId);
+  const { active: tenantId, options: tenantOptions } = useTenant();
   const set = useSession((s) => s.set);
-  const label = tenants.find((x) => x.id === tenantId)?.name ?? t("All tenants");
+  const label = tenantOptions.find((x) => x.id === tenantId)?.name ?? t("All tenants");
   return (
     <DropdownMenu>
       <Tooltip>
@@ -208,13 +208,11 @@ function TenantSwitcher() {
             <DropdownMenuRadioItem closeOnClick value="all">
               {t("All tenants")}
             </DropdownMenuRadioItem>
-            {tenants
-              .filter((x) => x.active)
-              .map((x) => (
-                <DropdownMenuRadioItem closeOnClick key={x.id} value={x.id}>
-                  {x.name}
-                </DropdownMenuRadioItem>
-              ))}
+            {tenantOptions.map((x) => (
+              <DropdownMenuRadioItem closeOnClick key={x.id} value={x.id}>
+                {x.name}
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>

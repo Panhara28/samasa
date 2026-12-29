@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { CircleCheck, Download, FileSpreadsheet, Upload } from "lucide-react";
 import Link from "next/link";
 import Papa from "papaparse";
@@ -29,7 +30,6 @@ import { importSample } from "@/lib/import-sample";
 import { humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { IPV4 } from "@/lib/validation";
-import { useSession } from "@/stores/session";
 import { CI_STATUSES, ENVIRONMENTS, type CI, type Database } from "@/types";
 import { exportCis } from "./ci-explorer";
 
@@ -59,7 +59,7 @@ interface Checked {
 
 function Importer({ data }: { data: Data }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const tenantId = useSession((s) => s.tenantId);
+  const { forNew: forNewTenant } = useTenant();
   const { canType } = usePermissions();
   const [step, setStep] = useState(0);
   const [fileName, setFileName] = useState("");
@@ -152,7 +152,7 @@ function Importer({ data }: { data: Data }) {
           ownerId: owner?.id ?? null,
           location: values.location,
           ipAddress: values.ipAddress,
-          tenantId: tenantId === "all" ? "T-1" : tenantId,
+          tenantId: forNewTenant,
           lifecycleStage: "Deployed",
           purchaseDate: null,
           warrantyExpiry: null,
@@ -162,7 +162,7 @@ function Importer({ data }: { data: Data }) {
         },
       };
     });
-  }, [rows, map, data, tenantId, canType]);
+  }, [rows, map, data, forNewTenant, canType]);
   const valid = checked.filter((c) => !Object.keys(c.errors).length);
 
   const run = async () => {

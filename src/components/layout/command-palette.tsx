@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { FileDown, Moon, Plus, RadioTower, Siren } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -17,7 +18,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useT } from "@/lib/i18n";
 import { PAGES, type PageMeta } from "@/lib/nav";
 import { useDb } from "@/stores/db";
-import { useSession } from "@/stores/session";
 import { useUi } from "@/stores/ui";
 
 export function CommandPalette() {
@@ -29,7 +29,7 @@ export function CommandPalette() {
   const { can, canAny, canType } = usePermissions();
   const cis = useDb((s) => s.db.cis);
   const types = useDb((s) => s.db.ciTypes);
-  const tenantId = useSession((s) => s.tenantId);
+  const { shows } = useTenant();
   const [q, setQ] = useState("");
 
   useEffect(() => {
@@ -50,13 +50,13 @@ export function CommandPalette() {
         ? cis
             .filter(
               (c) =>
-                (tenantId === "all" || c.tenantId === tenantId) &&
+                shows(c.tenantId) &&
                 canType("view", c.typeId) &&
                 `${c.name} ${c.id} ${c.ipAddress}`.toLowerCase().includes(term),
             )
             .slice(0, 8)
         : [],
-    [cis, term, tenantId, canType],
+    [cis, term, shows, canType],
   );
   const pages = Object.values(PAGES).filter(
     (p: PageMeta) =>

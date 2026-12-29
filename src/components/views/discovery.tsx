@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { Pause, Play, Plus, Radar, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -33,7 +34,6 @@ import { runAction } from "@/lib/actions";
 import { createCis, finishScan, newId, scansApi } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useSession } from "@/stores/session";
 import { SCAN_PROTOCOLS, type Database, type DiscoveredDevice, type DiscoveryScan } from "@/types";
 
 const KEYS = ["scans", "credentials", "cis", "ciTypes"] as const;
@@ -67,7 +67,7 @@ const CIDR = /^(\d{1,3}\.){3}\d{1,3}(\/([89]|[12]\d|3[0-2]))$/;
 const CRON = /^(\S+\s+){4}\S+$/;
 
 function NewScan({ open, onClose, data }: { open: boolean; onClose: () => void; data: Data }) {
-  const tenantId = useSession((s) => s.tenantId);
+  const { forNew: forNewTenant } = useTenant();
   const [f, setF] = useState({
     name: "",
     protocol: "SSH",
@@ -100,7 +100,7 @@ function NewScan({ open, onClose, data }: { open: boolean; onClose: () => void; 
       enabled: f.schedule !== "Manual",
       runs: [],
       results: [],
-      tenantId: tenantId === "all" ? "T-1" : tenantId,
+      tenantId: forNewTenant,
     };
     void runAction(() => scansApi.create(scan), "Scan created", "Use Run now to start it.");
     setTried(false);

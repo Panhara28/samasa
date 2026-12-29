@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { ChevronsUpDown, ListFilter, X } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useState } from "react";
@@ -34,7 +35,6 @@ import {
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useDb } from "@/stores/db";
-import { useSession } from "@/stores/session";
 import type { CI } from "@/types";
 
 export interface Option {
@@ -220,13 +220,12 @@ export function CiPicker({
 }) {
   const all = useDb((s) => s.db.cis);
   const types = useDb((s) => s.db.ciTypes);
-  const tenantId = useSession((s) => s.tenantId);
+  const { shows } = useTenant();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const cis = useMemo(
-    () =>
-      all.filter((c) => (tenantId === "all" || c.tenantId === tenantId) && (!filter || filter(c))),
-    [all, tenantId, filter],
+    () => all.filter((c) => shows(c.tenantId) && (!filter || filter(c))),
+    [all, shows, filter],
   );
   const shown = useMemo(() => {
     const s = q.toLowerCase();

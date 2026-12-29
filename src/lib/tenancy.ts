@@ -1,0 +1,147 @@
+import type { CollectionKey, Database, Tenant, User } from "@/types";
+
+/** The header's "All tenants" choice. For a user limited to some tenants it means all of theirs. */
+export const ALL_TENANTS = "all";
+
+type Member = Pick<User, "tenantIds">;
+
+/** The tenants a user may work in, or null when they may work in every tenant. */
+export function userTenants(user: Member): ReadonlySet<string> | null {
+  return user.tenantIds.length ? new Set(user.tenantIds) : null;
+}
+
+/** May the user see and change rows of this tenant? Rows without a tenant are shared by everyone. */
+export function canUseTenant(user: Member, tenantId: string | undefined): boolean {
+  if (tenantId === undefined) return true;
+  const mine = userTenants(user);
+  return !mine || mine.has(tenantId);
+}
+
+/** The header's choice as it applies to this user: a tenant they can't use falls back to all of theirs. */
+export function effectiveTenant(user: Member, selected: string): string {
+  return selected !== ALL_TENANTS && canUseTenant(user, selected) ? selected : ALL_TENANTS;
+}
+
+/** Is a row of `rowTenant` shown when the header says `selected`? */
+export function inScope(user: Member, selected: string, rowTenant: string | undefined): boolean {
+  if (rowTenant === undefined) return true;
+  const active = effectiveTenant(user, selected);
+  return active === ALL_TENANTS ? canUseTenant(user, rowTenant) : rowTenant === active;
+}
+
+/** The tenants the switcher offers this user, in the tenants' own order. */
+export function visibleTenants(user: Member, tenants: Tenant[]): Tenant[] {
+  return tenants.filter((t) => t.active && canUseTenant(user, t.id));
+}
+
+/**
+ * The tenant a new row goes to: the one picked in the header, or else the user's first active tenant.
+ * Falls back to the first active tenant for a user who may use every tenant.
+ */
+export function defaultTenant(user: Member, selected: string, tenants: Tenant[]): string {
+  const active = effectiveTenant(user, selected);
+  if (active !== ALL_TENANTS) return active;
+  return visibleTenants(user, tenants)[0]?.id ?? tenants[0]?.id ?? "";
+}
+
+type Row = {
+  id?: string;
+  tenantId?: string;
+  tenantIds?: string[];
+  ciId?: string;
+  ciIds?: string[];
+  supportingCiIds?: string[];
+  affectedCiIds?: string[];
+  sourceId?: string;
+  targetId?: string;
+};
+
+/** Collections whose rows always belong to one tenant: a row without one would show in every tenant. */
+const TENANT_ROWS: ReadonlySet<CollectionKey> = new Set<CollectionKey>([
+  "cis",
+  "relationships",
+  "audit",
+  "incidents",
+  "changes",
+  "problems",
+  "services",
+  "scans",
+  "conflicts",
+  "licenses",
+  "baselines",
+  "drift",
+]);
+
+/** The CIs a row points at. */
+const ciRefs = (row: Row): string[] =>
+  [
+    row.ciId,
+    row.sourceId,
+    row.targetId,
+    ...(row.ciIds ?? []),
+    ...(row.supportingCiIds ?? []),
+    ...(row.affectedCiIds ?? []),
+  ].filter((x): x is string => typeof x === "string");
+
+/** The tenants one row belongs to: a tenant row is its own; a user row covers the tenants it grants. */
+function tenantsOfRow(key: CollectionKey, row: Row): string[] | "every" | "none" {
+  if (key === "tenants") return row.id ? [row.id] : "none";
+  if (key === "users") return row.tenantIds?.length ? row.tenantIds : "every";
+  if (row.tenantId === undefined) return TENANT_ROWS.has(key) ? "every" : "none";
+  return [row.tenantId];
+}
+
+/**
+ * The first tenant a write touches that the user may not use, or null when the write stays inside the
+ * user's tenants. A row counts when it is added, changed or removed, with its tenant before and after.
+ * For a user limited to some tenants, a user row that grants every tenant is outside them too.
+ */
+export function tenantOutside(
+  user: Member,
+  before: Database,
+  changes: Partial<Database>,
+): string | null {
+  const mine = userTenants(user);
+  if (!mine) return null;
+  const outside = (key: CollectionKey, row: Row): string | null => {
+    const ts = tenantsOfRow(key, row);
+    if (ts === "none") return null;
+    if (ts === "every") return ALL_TENANTS;
+    return ts.find((t) => !mine.has(t)) ?? null;
+  };
+  // A row the write adds or changes may only point at CIs of the user's tenants.
+  const ciTenant = new Map<string, string>();
+  for (const c of [...before.cis, ...(changes.cis ?? [])]) ciTenant.set(c.id, c.tenantId);
+  const pointsOutside = (row: Row): string | null => {
+    for (const id of ciRefs(row)) {
+      const t = ciTenant.get(id);
+      if (t !== undefined && !mine.has(t)) return t;
+    }
+    return null;
+  };
+  for (const key of Object.keys(changes) as CollectionKey[]) {
+    const next = changes[key] as Row[] | undefined;
+    const prev = before[key] as Row[];
+    if (!next || next === prev) continue;
+    const old = new Map<unknown, Row>();
+    prev.forEach((row, i) => old.set(row.id ?? i, row));
+    const kept = new Set<Row>();
+    for (const [i, row] of next.entries()) {
+      const was = old.get(row.id ?? i);
+      // A write may copy rows it leaves alone, so a copy with the same content is not a change.
+      if (was === row || (was && JSON.stringify(was) === JSON.stringify(row))) {
+        kept.add(was);
+        continue;
+      }
+      const hit = outside(key, row) ?? (was ? outside(key, was) : null) ?? pointsOutside(row);
+      if (hit) return hit;
+      if (was) kept.add(was);
+    }
+    for (const row of prev) {
+      if (kept.has(row)) continue;
+      const hit = outside(key, row);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}

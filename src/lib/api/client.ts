@@ -2,6 +2,7 @@ import { useDb, useLoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
 import type { CollectionKey, Database } from "@/types";
 import type { Actor } from "@/lib/rbac";
+import { ALL_TENANTS, tenantOutside } from "@/lib/tenancy";
 
 export class ApiError extends Error {
   constructor(
@@ -80,7 +81,21 @@ const setDb = (db: Database) => {
 function run(write: Write, db: Database): Database {
   running = { write, seen: new Map() };
   try {
-    return { ...db, ...write.apply(db) };
+    const changes = write.apply(db);
+    // Every write stays inside the tenants of the user who makes it, as a server would check.
+    // Nobody signed in that the data knows: refuse rather than fall back to the first user.
+    if (!db.users.some((u) => u.id === useSession.getState().userId))
+      throw new ApiError("Sign in again to save changes.", 401);
+    const { user } = actorIn(db);
+    const outside = tenantOutside(user, db, changes);
+    if (outside) {
+      const name =
+        outside === ALL_TENANTS
+          ? "every tenant"
+          : (db.tenants.find((t) => t.id === outside)?.name ?? outside);
+      throw new ApiError(`${user.name} cannot change data of ${name}.`, 403);
+    }
+    return { ...db, ...changes };
   } finally {
     running = null;
   }

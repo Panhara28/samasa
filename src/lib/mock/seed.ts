@@ -247,6 +247,8 @@ export function createSeed(now: Date = new Date()): Database {
       },
     },
   ];
+  /** Seed users (by number) who work for the Regional Branches tenant. */
+  const REGIONAL_STAFF = new Set([7, 8, 9, 14]);
   const people: [string, string, string][] = [
     ["Sokha Chan", "admin", "Infrastructure"],
     ["Dara Kim", "manager", "Service Management"],
@@ -273,6 +275,10 @@ export function createSeed(now: Date = new Date()): Database {
     active: i !== 13,
     source: i % 3 === 0 ? "Local" : "LDAP",
     lastLogin: ago(r.int(0, 20) + r.next()),
+    // Admins, managers and auditors work across tenants; the others in one.
+    tenantIds: ["admin", "manager", "auditor"].includes(roleId)
+      ? []
+      : [REGIONAL_STAFF.has(i + 1) ? "T-2" : "T-1"],
   }));
   const owners = users.filter((u) => ["owner", "manager", "admin"].includes(u.roleId));
 

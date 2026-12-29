@@ -129,6 +129,8 @@ export interface User {
   active: boolean;
   source: "Local" | "LDAP";
   lastLogin: ISODate | null;
+  /** Tenants the user may see and change. Empty means every tenant. */
+  tenantIds: string[];
 }
 
 export const PRIORITIES = ["Critical", "High", "Medium", "Low"] as const;

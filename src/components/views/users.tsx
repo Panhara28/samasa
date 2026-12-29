@@ -33,9 +33,12 @@ import { newId, rolesApi, usersApi } from "@/lib/api";
 import { fmtAgo, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/stores/session";
+import { usePermissions } from "@/hooks/use-permissions";
+import { useTenant } from "@/hooks/use-tenant";
+import { ALL_TENANTS } from "@/lib/tenancy";
 import { CAPABILITIES, type CrudAction, type Database, type User } from "@/types";
 
-const KEYS = ["users", "roles", "ciTypes"] as const;
+const KEYS = ["users", "roles", "ciTypes", "tenants"] as const;
 const ACTIONS: CrudAction[] = ["view", "create", "edit", "delete"];
 const CAP_TEXT = {
   discovery: "Run discovery and reconciliation",
@@ -51,7 +54,21 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const me = useSession((s) => s.userId);
   const set = useSession((s) => s.set);
   const [adding, setAdding] = useState(false);
-  const [f, setF] = useState({ name: "", email: "", roleId: "readonly", team: "" });
+  const { user: actor } = usePermissions();
+  const { options: myTenants, forNew } = useTenant();
+  // Only someone who works in every tenant can give a user every tenant.
+  const tenantChoices = [
+    ...(actor.tenantIds.length ? [] : [{ value: ALL_TENANTS, label: "All tenants" }]),
+    ...myTenants.map((x) => ({ value: x.id, label: x.name })),
+  ];
+  const toIds = (v: string) => (v === ALL_TENANTS ? [] : [v]);
+  const tenantLabel = (u: User) =>
+    u.tenantIds.length
+      ? u.tenantIds.map((id) => data.tenants.find((x) => x.id === id)?.name ?? id).join(", ")
+      : "All tenants";
+  // An empty tenant means "the header's default", read when the user is saved.
+  const blank = { name: "", email: "", roleId: "readonly", team: "", tenant: "" };
+  const [f, setF] = useState(blank);
   const role = data.roles.find((r) => r.id === url.get("role")) ?? data.roles[0];
   const locked = role.id === "admin";
   const emailOk = /^\S+@\S+\.\S+$/.test(f.email) && !data.users.some((u) => u.email === f.email);
@@ -81,10 +98,11 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
       active: true,
       source: "Local",
       lastLogin: null,
+      tenantIds: toIds(f.tenant || forNew),
     };
     void runAction(() => usersApi.create(u), "User added", u.name);
     setAdding(false);
-    setF({ name: "", email: "", roleId: "readonly", team: "" });
+    setF(blank);
   };
   return (
     <>
@@ -148,6 +166,32 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                     options={data.roles.map((r) => ({ value: r.id, label: r.name }))}
                   />
                 ),
+              },
+              {
+                id: "tenants",
+                header: "Tenants",
+                value: tenantLabel,
+                cell: (u) =>
+                  u.tenantIds.length > 1 ||
+                  u.tenantIds.some((id) => !myTenants.some((x) => x.id === id)) ||
+                  (!u.tenantIds.length && actor.tenantIds.length) ? (
+                    tenantLabel(u)
+                  ) : (
+                    <SimpleSelect
+                      label={`Tenants of ${u.name}`}
+                      className="w-44"
+                      disabled={u.id === me}
+                      value={u.tenantIds[0] ?? ALL_TENANTS}
+                      onChange={(v) =>
+                        void runAction(
+                          () => usersApi.update(u.id, { tenantIds: toIds(v) }),
+                          "Tenants changed",
+                          u.name,
+                        )
+                      }
+                      options={tenantChoices}
+                    />
+                  ),
               },
               { id: "team", header: "Team", value: (u) => u.team },
               { id: "source", header: "Source", value: (u) => u.source },
@@ -330,6 +374,16 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                   value={f.roleId}
                   onChange={(roleId) => setF({ ...f, roleId })}
                   options={data.roles.map((r) => ({ value: r.id, label: r.name }))}
+                />
+              )}
+            </FormRow>
+            <FormRow label="Tenants">
+              {(id) => (
+                <SimpleSelect
+                  id={id}
+                  value={f.tenant || forNew}
+                  onChange={(tenant) => setF({ ...f, tenant })}
+                  options={tenantChoices}
                 />
               )}
             </FormRow>

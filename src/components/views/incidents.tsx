@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { Loader2, Plus, Send } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -61,6 +62,7 @@ const closed = (s: string) => s === "Resolved" || s === "Closed";
 const PRANK: Record<Priority, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
 
 function NewIncident({ onClose, data }: { onClose: () => void; data: Data }) {
+  const { forNew } = useTenant();
   const agents = data.users.filter(
     (u) => ["helpdesk", "owner", "manager"].includes(u.roleId) && u.active,
   );
@@ -81,7 +83,7 @@ function NewIncident({ onClose, data }: { onClose: () => void; data: Data }) {
     setTried(true);
     if (bad.title || bad.ci) return;
     setBusy(true);
-    const tenantId = getDb().cis.find((c) => c.id === f.ciIds[0])?.tenantId ?? "T-1";
+    const tenantId = getDb().cis.find((c) => c.id === f.ciIds[0])?.tenantId ?? forNew;
     const row: Incident = {
       id: nextTicketId("incidents"),
       title: f.title.trim(),
