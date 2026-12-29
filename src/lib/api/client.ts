@@ -88,12 +88,6 @@ function run(write: Write, db: Database): Database {
       throw new ApiError("Sign in again to save changes.", 401);
     const { user } = actorIn(db);
     const outside = tenantOutside(user, db, changes);
-    const stranger = personOutside(db, changes);
-    if (stranger)
-      throw new ApiError(
-        `${stranger.name} does not work in that tenant, so it can't be given to them.`,
-        403,
-      );
     if (outside === SHARED_DATA)
       throw new ApiError(
         `${user.name} cannot change shared data. Only users who work in every tenant can.`,
@@ -106,6 +100,11 @@ function run(write: Write, db: Database): Database {
           : (db.tenants.find((t) => t.id === outside)?.name ?? outside);
       throw new ApiError(`${user.name} cannot change data of ${name}.`, 403);
     }
+    if (personOutside(db, changes))
+      throw new ApiError(
+        "That person does not work in this tenant, so it can't be given to them.",
+        403,
+      );
     return { ...db, ...changes };
   } finally {
     running = null;

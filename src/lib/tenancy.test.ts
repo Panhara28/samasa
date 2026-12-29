@@ -224,15 +224,40 @@ describe("people and tenants", () => {
     const assign = (assigneeId: string, title = inc.title) => ({
       incidents: db.incidents.map((i) => (i.id === inc.id ? { ...i, assigneeId, title } : i)),
     });
-    expect(personOutside(db, assign("U-09"))?.id).toBe("U-09");
-    expect(personOutside(db, assign("U-03"))).toBeNull();
-    expect(personOutside(db, assign("U-02"))).toBeNull(); // every tenant
+    expect(personOutside(db, assign("U-09"))).toBe(true);
+    expect(personOutside(db, assign("U-03"))).toBe(false);
+    expect(personOutside(db, assign("U-02"))).toBe(false); // every tenant
     // An old row pointing elsewhere can still be edited without touching that field.
     const odd = { ...db, incidents: assign("U-09").incidents };
     expect(
       personOutside(odd, {
         incidents: odd.incidents.map((i) => (i.id === inc.id ? { ...i, title: "x" } : i)),
       }),
-    ).toBeNull();
+    ).toBe(false);
+  });
+
+  it("checks a row in full when it moves tenant, and refuses ids that are no one", () => {
+    const inc = db.incidents.find((i) => i.tenantId === "T-1" && i.assigneeId === "U-04")!;
+    const change = (patch: object) => ({
+      incidents: db.incidents.map((i) => (i.id === inc.id ? { ...i, ...patch } : i)),
+    });
+    expect(personOutside(db, change({ tenantId: "T-2" }))).toBe(true); // U-04 is Head Office only
+    expect(personOutside(db, change({ assigneeId: "U-NOBODY" }))).toBe(true);
+    // A new row reusing an id is checked against its own tenant, not the old row.
+    expect(
+      personOutside(db, {
+        incidents: [{ ...inc, tenantId: "T-2" }, ...db.incidents.filter((i) => i.id !== inc.id)],
+      }),
+    ).toBe(true);
+  });
+
+  it("covers reporters, requesters and approvers too", () => {
+    const ch = db.changes.find((c) => c.tenantId === "T-1")!;
+    const set = (patch: object) => ({
+      changes: db.changes.map((c) => (c.id === ch.id ? { ...c, ...patch } : c)),
+    });
+    expect(personOutside(db, set({ approverId: "U-09" }))).toBe(true);
+    expect(personOutside(db, set({ requesterId: "U-09" }))).toBe(true);
+    expect(personOutside(db, set({ approverId: "U-02" }))).toBe(false);
   });
 });

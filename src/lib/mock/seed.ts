@@ -655,7 +655,7 @@ export function createSeed(now: Date = new Date()): Database {
       status,
       ciIds: [ci.id],
       assigneeId: r.pick(inTenant(helpdesk, ci.tenantId)).id,
-      reporterId: r.pick(users).id,
+      reporterId: r.pick(inTenant(users, ci.tenantId)).id,
       problemId: null,
       createdAt: ago(age),
       resolvedAt: done ? ago(Math.max(0, age - r.int(1, 6))) : null,
@@ -735,7 +735,7 @@ export function createSeed(now: Date = new Date()): Database {
       impactedServiceIds: impact.services.map((s) => s.id),
       riskScore: impact.riskScore,
       state,
-      requesterId: r.pick(owners).id,
+      requesterId: r.pick(inTenant(owners, ci.tenantId)).id,
       approverId: state === "Pending" ? null : users[1].id,
       decisionNote:
         state === "Rejected" ? "Overlaps with the month-end freeze. Please reschedule." : null,

@@ -212,7 +212,7 @@ describe("tenant scoping", () => {
   it("refuses giving a row to someone outside its tenant, even for an admin", async () => {
     const inc = of(getDb().incidents, "T-1");
     await expect(api.incidentsApi.update(inc.id, { assigneeId: "U-09" })).rejects.toThrow(
-      "Chanthou Keo does not work in that tenant, so it can't be given to them.",
+      "That person does not work in this tenant, so it can't be given to them.",
     );
     await api.incidentsApi.update(inc.id, { assigneeId: "U-04" });
     expect(getDb().incidents.find((i) => i.id === inc.id)!.assigneeId).toBe("U-04");

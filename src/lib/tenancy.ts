@@ -216,13 +216,20 @@ export function tenantOutside(
 }
 
 /** Fields of tenant rows that give the row to a person. */
-const PERSON_FIELDS = ["ownerId", "assigneeId"] as const;
+const PERSON_FIELDS = [
+  "ownerId",
+  "assigneeId",
+  "reporterId",
+  "requesterId",
+  "approverId",
+  "approvedBy",
+] as const;
 
 /**
- * The first person a write gives a row to who doesn't work in that row's tenant, or null. Only new
- * values count, so rows that already point at someone keep working.
+ * Does a write give a row to someone who doesn't work in that row's tenant, or to an id that is no
+ * one? Only new values count: a row that already points at someone, in the same tenant, keeps working.
  */
-export function personOutside(before: Database, changes: Partial<Database>): User | null {
+export function personOutside(before: Database, changes: Partial<Database>): boolean {
   const people = new Map<string, User>();
   for (const u of [...before.users, ...(changes.users ?? [])]) people.set(u.id, u);
   for (const key of Object.keys(changes) as CollectionKey[]) {
@@ -232,15 +239,17 @@ export function personOutside(before: Database, changes: Partial<Database>): Use
     if (!next || next === prev) continue;
     const old = new Map(prev.map((row) => [row.id, row]));
     for (const row of next) {
-      const was = old.get(row.id);
-      if (was === row) continue;
+      const found = old.get(row.id);
+      if (found === row) continue;
+      // A row that moves tenant (or a new row that reuses an id) is checked in full.
+      const was = found && found.tenantId === row.tenantId ? found : undefined;
       for (const field of PERSON_FIELDS) {
         const id = row[field];
-        if (typeof id !== "string" || id === was?.[field]) continue;
+        if (typeof id !== "string" || (was && id === was[field])) continue;
         const person = people.get(id);
-        if (person && !canUseTenant(person, row.tenantId)) return person;
+        if (!person || !canUseTenant(person, row.tenantId)) return true;
       }
     }
   }
-  return null;
+  return false;
 }
