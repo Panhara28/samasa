@@ -1,3 +1,4 @@
+import { canUseTenant } from "@/lib/tenancy";
 import { completeness } from "@/lib/domain";
 import { canManageCiTypes, canOnCi, hasCapability, type Actor } from "@/lib/rbac";
 import type {
@@ -55,7 +56,7 @@ export const baselinesApi = resource("baselines", cap("approve", "baselines"));
 export const vulnerabilitiesApi = resource("vulnerabilities", cap("approve", "vulnerabilities"));
 export const integrationsApi = resource("integrations", ADMIN("integrations"));
 export const apiKeysApi = resource("apiKeys", ADMIN("API keys"));
-export const notificationsApi = resource("notifications"); // one shared inbox
+export const notificationsApi = resource("notifications"); // any role; the tenant check still applies
 export const workflowsApi = resource("workflows", {
   allow: (a) => hasCapability(a, "admin") || hasCapability(a, "approve"),
   what: "workflows",
@@ -316,13 +317,18 @@ export function raiseProblem(problem: Problem): Promise<void> {
 }
 
 /**
- * Mark one notification read, or all of them when no id is given. No permission check: the bell is
- * one shared inbox with no owner per notification, and every signed-in user may clear it.
+ * Mark one notification read, or all the user may see when no id is given. Any role may do this;
+ * notifications of tenants the user doesn't work in are left alone.
  */
 export function markNotificationsRead(id?: string): Promise<void> {
-  return mutate((db) => ({
-    notifications: db.notifications.map((n) => (!id || n.id === id ? { ...n, read: true } : n)),
-  }));
+  return mutate((db) => {
+    const { user } = actorIn(db);
+    return {
+      notifications: db.notifications.map((n) =>
+        (!id || n.id === id) && canUseTenant(user, n.tenantId) ? { ...n, read: true } : n,
+      ),
+    };
+  });
 }
 
 /** First step of a failover drill: the primary stops answering. Admin only, like the rest of it. */

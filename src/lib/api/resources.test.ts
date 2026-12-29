@@ -91,8 +91,11 @@ describe("generic writes", () => {
     ["savedViews", api.savedViewsApi],
     ["notifications", api.notificationsApi],
   ] as [CollectionKey, Writable][])("%s stays open, even to Read-only", async (key, store) => {
-    useSession.setState({ userId: "U-06" });
-    const id = rows(key)[0].id;
+    useSession.setState({ userId: "U-06" }); // Head Office
+    // Notifications of another tenant stay that tenant's; pick one the user may see.
+    const id = (rows(key) as { id: string; tenantId?: string }[]).find(
+      (r) => r.tenantId === undefined || r.tenantId === "T-1",
+    )!.id;
     await store.remove(id);
     expect(rows(key).some((r) => r.id === id)).toBe(false);
   });

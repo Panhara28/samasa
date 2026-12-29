@@ -339,6 +339,8 @@ export interface Notification {
   href: string;
   read: boolean;
   timestamp: ISODate;
+  /** The tenant the notification is about. None means it is for everyone (backups, for example). */
+  tenantId?: string;
 }
 
 export interface WorkflowStep {

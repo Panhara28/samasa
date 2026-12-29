@@ -27,7 +27,7 @@ export const useDb = create<DbState>()(
     }),
     {
       name: "cmdb-demo-db",
-      version: 5,
+      version: 6,
       skipHydration: true,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ db: s.db }),
