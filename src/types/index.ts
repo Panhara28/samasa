@@ -129,7 +129,9 @@ export interface User {
   active: boolean;
   source: "Local" | "LDAP";
   lastLogin: ISODate | null;
-  /** Tenants the user may see and change. Empty means every tenant. */
+  /** Does the user work in every tenant, now and later? Then `tenantIds` is ignored and kept empty. */
+  allTenants: boolean;
+  /** The tenants the user may see and change when not `allTenants`. Empty means none. */
   tenantIds: string[];
 }
 

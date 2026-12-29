@@ -110,7 +110,9 @@ describe("tenant scoping", () => {
     useDb.setState((s) => ({
       db: {
         ...s.db,
-        users: s.db.users.map((u) => (u.id === "U-01" ? { ...u, tenantIds: ["T-1"] } : u)),
+        users: s.db.users.map((u) =>
+          u.id === "U-01" ? { ...u, allTenants: false, tenantIds: ["T-1"] } : u,
+        ),
       },
     }));
 
@@ -149,7 +151,7 @@ describe("tenant scoping", () => {
 
   it("stops a user limited to some tenants from widening anyone's tenants, their own included", async () => {
     hqAdmin();
-    await expect(api.usersApi.update("U-01", { tenantIds: [] })).rejects.toMatchObject({
+    await expect(api.usersApi.update("U-01", { allTenants: true })).rejects.toMatchObject({
       status: 403,
     });
     await expect(api.usersApi.update("U-04", { tenantIds: ["T-2"] })).rejects.toMatchObject({

@@ -31,7 +31,7 @@ export function useTenant() {
     [user],
   );
   const seesUser = useCallback(
-    (other: Pick<User, "tenantIds">) => (user ? sharesTenant(user, other) : true),
+    (other: Pick<User, "tenantIds" | "allTenants">) => (user ? sharesTenant(user, other) : true),
     [user],
   );
   return useMemo(
@@ -39,7 +39,7 @@ export function useTenant() {
       /** May the user see rows of this tenant at all, whatever the header picks? */
       allows,
       /** Does the user work in every tenant? */
-      everyTenant: user ? !user.tenantIds.length : true,
+      everyTenant: user ? user.allTenants : true,
       /** May the signed-in user see this person? Only people who share a tenant with them. */
       seesUser,
       /** The header's choice for this user: a tenant id, or "all" (all of theirs). */

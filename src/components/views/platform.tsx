@@ -258,7 +258,7 @@ function Tenants({
   const set = useSession((s) => s.set);
   const { user } = usePermissions();
   // Someone limited to some tenants manages only those, and can't add tenants.
-  const everyTenant = !user.tenantIds.length;
+  const everyTenant = user.allTenants;
   const tenants = data.tenants.filter((t) => canUseTenant(user, t.id));
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: "", code: "", contact: "" });

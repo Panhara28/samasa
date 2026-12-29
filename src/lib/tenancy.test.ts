@@ -13,8 +13,8 @@ import {
   visibleTenants,
 } from "./tenancy";
 
-const everyTenant = { tenantIds: [] };
-const hq = { tenantIds: ["T-1"] };
+const everyTenant = { allTenants: true, tenantIds: [] };
+const hq = { allTenants: false, tenantIds: ["T-1"] };
 const db = createSeed();
 
 describe("tenant view", () => {
@@ -42,7 +42,9 @@ describe("tenant view", () => {
   it("offers and defaults to the user's own active tenants", () => {
     expect(visibleTenants(hq, db.tenants).map((t) => t.id)).toEqual(["T-1"]);
     expect(visibleTenants(everyTenant, db.tenants).map((t) => t.id)).toEqual(["T-1", "T-2"]);
-    expect(defaultTenant({ tenantIds: ["T-2"] }, ALL_TENANTS, db.tenants)).toBe("T-2");
+    expect(defaultTenant({ allTenants: false, tenantIds: ["T-2"] }, ALL_TENANTS, db.tenants)).toBe(
+      "T-2",
+    );
     expect(defaultTenant(everyTenant, "T-2", db.tenants)).toBe("T-2");
     expect(defaultTenant(everyTenant, ALL_TENANTS, db.tenants)).toBe("T-1");
   });
@@ -75,7 +77,7 @@ describe("tenantOutside", () => {
       }),
     ).toBe("T-2");
     expect(
-      tenantOutside({ tenantIds: ["T-2"] }, db, {
+      tenantOutside({ allTenants: false, tenantIds: ["T-2"] }, db, {
         cis: db.cis.map((c) => (c.id === t1.id ? { ...c, tenantId: "T-2" } : c)),
       }),
     ).toBe("T-1"); // moving a row out of a tenant changes that tenant too
@@ -89,12 +91,14 @@ describe("tenantOutside", () => {
     const tenants = db.tenants.map((t) => (t.id === "T-2" ? { ...t, name: "x" } : t));
     expect(tenantOutside(hq, db, { tenants })).toBe("T-2");
     const helpdesk = db.users.find((u) => u.id === "U-04")!; // Head Office
-    const give = (tenantIds: string[]) => ({
-      users: db.users.map((u) => (u.id === helpdesk.id ? { ...u, tenantIds } : u)),
+    const give = (tenantIds: string[], allTenants = false) => ({
+      users: db.users.map((u) => (u.id === helpdesk.id ? { ...u, tenantIds, allTenants } : u)),
     });
     expect(tenantOutside(hq, db, give(["T-1"]))).toBeNull();
     expect(tenantOutside(hq, db, give(["T-2"]))).toBe("T-2");
-    expect(tenantOutside(hq, db, give([]))).toBe(ALL_TENANTS);
+    expect(tenantOutside(hq, db, give([], true))).toBe(ALL_TENANTS);
+    // An empty list is no tenants, not every tenant.
+    expect(tenantOutside(hq, db, give([]))).toBeNull();
     // A user who works in every tenant can't be changed by someone limited to some.
     const admin = db.users.find((u) => u.id === "U-01")!;
     expect(
@@ -355,5 +359,26 @@ describe("empty and paused tenants", () => {
       db.licenses[0].tenantId,
     );
     expect(db.notifications.find((n) => n.href === "/backup")!.tenantId).toBeUndefined();
+  });
+
+  it("gives a user whose tenant list is empty no tenants, never every tenant", () => {
+    const none = { allTenants: false, tenantIds: [] };
+    expect(canUseTenant(none, "T-1")).toBe(false);
+    expect(canUseTenant(none, "T-2")).toBe(false);
+    expect(canUseTenant(none, undefined)).toBe(true); // shared rows, as for everyone
+    expect(sharesTenant(none, hq)).toBe(false);
+    expect(sharesTenant(everyTenant, none)).toBe(true);
+    // Taking a user's last tenant away is allowed to someone of that tenant and leaves them without one.
+    const helpdesk = db.users.find((u) => u.id === "U-04")!; // Head Office
+    const users = db.users.map((u) => (u.id === helpdesk.id ? { ...u, tenantIds: [] } : u));
+    expect(tenantOutside(hq, db, { users })).toBeNull();
+  });
+
+  it("seeds the flag only for every-tenant roles, with an empty list", () => {
+    for (const u of db.users) {
+      expect(u.allTenants, u.id).toBe(["admin", "manager", "auditor"].includes(u.roleId));
+      if (u.allTenants) expect(u.tenantIds, u.id).toEqual([]);
+      else expect(u.tenantIds.length, u.id).toBe(1);
+    }
   });
 });
