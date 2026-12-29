@@ -1,4 +1,6 @@
 "use client";
+import { usePermissions } from "@/hooks/use-permissions";
+import { canUseTenant } from "@/lib/tenancy";
 import {
   Eye,
   EyeOff,
@@ -254,16 +256,22 @@ function Tenants({
 }) {
   const active = useSession((s) => s.tenantId);
   const set = useSession((s) => s.set);
+  const { user } = usePermissions();
+  // Someone limited to some tenants manages only those, and can't add tenants.
+  const everyTenant = !user.tenantIds.length;
+  const tenants = data.tenants.filter((t) => canUseTenant(user, t.id));
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: "", code: "", contact: "" });
   return (
     <>
-      <PageActions>
-        <Button onClick={() => setOpen(true)}>
-          <Plus />
-          Add tenant
-        </Button>
-      </PageActions>
+      {everyTenant && (
+        <PageActions>
+          <Button onClick={() => setOpen(true)}>
+            <Plus />
+            Add tenant
+          </Button>
+        </PageActions>
+      )}
       {active !== "all" && (
         <p className="glass p-3 text-sm">
           Data is limited to one tenant, so counts for the others read as zero.{" "}
@@ -273,7 +281,7 @@ function Tenants({
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {data.tenants.map((t) => (
+        {tenants.map((t) => (
           <Card key={t.id} className={cn(active === t.id && "border-primary/60!")}>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

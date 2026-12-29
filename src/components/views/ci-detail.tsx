@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { CircleCheck, Link2, Pencil, Printer, Trash2, Waypoints } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -660,7 +661,9 @@ function Detail({ ci, data }: { ci: CI; data: Data }) {
 }
 
 export function CiDetailView({ id }: { id: string }) {
-  const name = useDb((s) => s.db.cis.find((c) => c.id === id)?.name);
+  const found = useDb((s) => s.db.cis.find((c) => c.id === id));
+  const { allows } = useTenant();
+  const name = found && allows(found.tenantId) ? found.name : undefined;
   const { canType } = usePermissions();
   return (
     <PageShell

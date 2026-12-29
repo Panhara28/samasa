@@ -630,9 +630,9 @@ export function createSeed(now: Date = new Date()): Database {
     vm: ["VM unresponsive:", "Snapshot failure on"],
   };
   const helpdesk = users.filter((u) => ["helpdesk", "owner"].includes(u.roleId));
-  const comment = (id: string, text: string, at: string): Comment => ({
+  const comment = (id: string, text: string, at: string, tenantId: string): Comment => ({
     id,
-    userId: r.pick(helpdesk).id,
+    userId: r.pick(inTenant(helpdesk, tenantId)).id,
     text,
     timestamp: at,
   });
@@ -660,13 +660,19 @@ export function createSeed(now: Date = new Date()): Database {
       createdAt: ago(age),
       resolvedAt: done ? ago(Math.max(0, age - r.int(1, 6))) : null,
       comments: [
-        comment(`${id}-c1`, "Acknowledged. Checking recent changes on this CI.", ago(age * 0.95)),
+        comment(
+          `${id}-c1`,
+          "Acknowledged. Checking recent changes on this CI.",
+          ago(age * 0.95),
+          ci.tenantId,
+        ),
         ...(done
           ? [
               comment(
                 `${id}-c2`,
                 "Fix applied and confirmed with the reporter.",
                 ago(Math.max(0, age - 1)),
+                ci.tenantId,
               ),
             ]
           : []),

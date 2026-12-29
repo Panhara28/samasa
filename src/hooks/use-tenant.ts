@@ -5,6 +5,7 @@ import { useSession } from "@/stores/session";
 import {
   defaultTenant,
   effectiveTenant,
+  canUseTenant,
   inScope,
   sharesTenant,
   visibleTenants,
@@ -25,12 +26,20 @@ export function useTenant() {
     (rowTenant: string | undefined) => (user ? inScope(user, selected, rowTenant) : true),
     [user, selected],
   );
+  const allows = useCallback(
+    (rowTenant: string | undefined) => (user ? canUseTenant(user, rowTenant) : true),
+    [user],
+  );
   const seesUser = useCallback(
     (other: Pick<User, "tenantIds">) => (user ? sharesTenant(user, other) : true),
     [user],
   );
   return useMemo(
     () => ({
+      /** May the user see rows of this tenant at all, whatever the header picks? */
+      allows,
+      /** Does the user work in every tenant? */
+      everyTenant: user ? !user.tenantIds.length : true,
       /** May the signed-in user see this person? Only people who share a tenant with them. */
       seesUser,
       /** The header's choice for this user: a tenant id, or "all" (all of theirs). */
@@ -42,7 +51,7 @@ export function useTenant() {
       /** The tenant a new row goes to. */
       forNew: user ? defaultTenant(user, selected, tenants) : (tenants[0]?.id ?? ""),
     }),
-    [user, selected, tenants, shows, seesUser],
+    [user, selected, tenants, shows, allows, seesUser],
   );
 }
 
