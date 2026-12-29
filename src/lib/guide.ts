@@ -1411,7 +1411,7 @@ export const GUIDES: Guide[] = [
       ["Permission matrix", "The grid of CI types against view, create, edit and delete."],
       [
         "Tenants",
-        "Where a user may see and change data. All tenants is for people who work across the whole organisation.",
+        "Where a user may see and change data. All tenants is for people who work across the whole organisation. Only they can change shared settings such as roles, CI types, API keys and credentials.",
       ],
     ],
     steps: [

@@ -177,4 +177,25 @@ describe("tenant scoping", () => {
       status: 401,
     });
   });
+
+  it("keeps shared data for users of every tenant, but lets a limited user delete their own CIs", async () => {
+    const { deleteCis } = await import("./cis");
+    hqAdmin();
+    const before = getDb();
+    await expect(api.rolesApi.update("readonly", { description: "x" })).rejects.toThrow(
+      "Sokha Chan cannot change shared data. Only users who work in every tenant can.",
+    );
+    await expect(api.apiKeysApi.remove(before.apiKeys[0].id)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(getDb()).toEqual(before);
+    // Deleting a Head Office CI also takes it off the vulnerabilities that list it.
+    const ci = before.cis.find(
+      (c) =>
+        c.tenantId === "T-1" && before.vulnerabilities.some((v) => v.affectedCiIds.includes(c.id)),
+    )!;
+    await deleteCis([ci.id]);
+    expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
+    expect(getDb().vulnerabilities.some((v) => v.affectedCiIds.includes(ci.id))).toBe(false);
+  });
 });

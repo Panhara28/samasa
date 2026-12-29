@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
 import {
   ALL_TENANTS,
+  SHARED_DATA,
   canUseTenant,
   defaultTenant,
   effectiveTenant,
@@ -129,5 +130,45 @@ describe("tenantOutside", () => {
     expect(tenantOutside(hq, db, { relationships: [rel, ...db.relationships] } as never)).toBe(
       "T-2",
     );
+  });
+
+  describe("shared data", () => {
+    const vuln = db.vulnerabilities.find((v) => v.affectedCiIds.length)!;
+    const vulns = (affectedCiIds: string[]) => ({
+      vulnerabilities: db.vulnerabilities.map((v) =>
+        v.id === vuln.id ? { ...v, affectedCiIds } : v,
+      ),
+    });
+
+    it("is for users of every tenant only", () => {
+      const roles = db.roles.map((r, i) => (i === 0 ? { ...r, description: "x" } : r));
+      expect(tenantOutside(everyTenant, db, { roles })).toBeNull();
+      expect(tenantOutside(hq, db, { roles })).toBe(SHARED_DATA);
+      expect(tenantOutside(hq, db, { apiKeys: db.apiKeys.slice(1) })).toBe(SHARED_DATA); // removing
+      expect(
+        tenantOutside(hq, db, {
+          workflows: [{ ...db.workflows[0], id: "WF-NEW" }, ...db.workflows],
+        }),
+      ).toBe(SHARED_DATA); // adding
+    });
+
+    it("may lose or regain CIs of the user's own tenants, as when they delete or restore one", () => {
+      const own = vuln.affectedCiIds.concat(t1.id);
+      expect(tenantOutside(hq, db, vulns(own))).toBeNull();
+      expect(tenantOutside(hq, db, vulns([...vuln.affectedCiIds, t2.id]))).toBe(SHARED_DATA);
+      expect(
+        tenantOutside(hq, db, {
+          ...vulns(own),
+          vulnerabilities: vulns(own).vulnerabilities.map((v) =>
+            v.id === vuln.id ? { ...v, title: "x" } : v,
+          ),
+        }),
+      ).toBe(SHARED_DATA);
+    });
+
+    it("leaves the shared inbox and saved views open", () => {
+      const notifications = db.notifications.map((n) => ({ ...n, read: true }));
+      expect(tenantOutside(hq, db, { notifications })).toBeNull();
+    });
   });
 });
