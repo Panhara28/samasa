@@ -1,4 +1,5 @@
 import { personRef, toCsv } from "@/lib/export";
+import { canUseTenant } from "@/lib/tenancy";
 import type { User } from "@/types";
 
 /**
@@ -28,11 +29,16 @@ const SAMPLE_PEOPLE = ["Sokha Chan", "Dara Kim", "Sreymom Ly", "Lina Torres", "P
 
 /**
  * The sample as CSV, using people who exist so the only errors are the three deliberate ones: a sample
- * person who isn't a user is swapped for an active user.
+ * person who isn't a user, or doesn't work in the tenant the rows go to, is swapped for an active user
+ * who does.
  */
-export function importSample(users: Pick<User, "name" | "email" | "active">[]): string {
-  const known = new Set(users.map((u) => u.name));
-  const active = users.filter((u) => u.active);
+export function importSample(
+  users: Pick<User, "name" | "email" | "active" | "tenantIds">[],
+  tenantId?: string,
+): string {
+  const fits = (u: Pick<User, "tenantIds">) => tenantId === undefined || canUseTenant(u, tenantId);
+  const known = new Set(users.filter(fits).map((u) => u.name));
+  const active = users.filter((u) => u.active && fits(u));
   const owner = new Map(
     SAMPLE_PEOPLE.map((name, i) => [
       name,

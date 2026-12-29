@@ -728,7 +728,13 @@ describe("rollback when writes overlap (replay)", () => {
   describe("deleteCis undo after a replay", () => {
     it("restores the CI as it really was, not with a failed edit", async () => {
       const { deleteCis, updateCi } = await import("./cis");
-      const ci = getDb().cis[0];
+      // Owned by no one or by someone of every tenant, so the move itself is allowed.
+      const everywhere = new Set(
+        getDb()
+          .users.filter((u) => !u.tenantIds.length)
+          .map((u) => u.id),
+      );
+      const ci = getDb().cis.find((c) => !c.ownerId || everywhere.has(c.ownerId))!;
       const other = getDb().tenants.find((t) => t.id !== ci.tenantId)!;
       let undo: () => Promise<void> = async () => {};
       await overlapping(

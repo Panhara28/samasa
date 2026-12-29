@@ -2,7 +2,7 @@ import { useDb, useLoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
 import type { CollectionKey, Database } from "@/types";
 import type { Actor } from "@/lib/rbac";
-import { ALL_TENANTS, SHARED_DATA, tenantOutside } from "@/lib/tenancy";
+import { ALL_TENANTS, personOutside, SHARED_DATA, tenantOutside } from "@/lib/tenancy";
 
 export class ApiError extends Error {
   constructor(
@@ -100,6 +100,11 @@ function run(write: Write, db: Database): Database {
           : (db.tenants.find((t) => t.id === outside)?.name ?? outside);
       throw new ApiError(`${user.name} cannot change data of ${name}.`, 403);
     }
+    if (personOutside(db, changes))
+      throw new ApiError(
+        "That person does not work in this tenant, so it can't be given to them.",
+        403,
+      );
     return { ...db, ...changes };
   } finally {
     running = null;

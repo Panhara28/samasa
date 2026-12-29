@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { Loader2, Plus, Send } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -63,16 +64,22 @@ const PRANK: Record<Priority, number> = { Critical: 0, High: 1, Medium: 2, Low: 
 
 function NewIncident({ onClose, data }: { onClose: () => void; data: Data }) {
   const { forNew } = useTenant();
-  const agents = data.users.filter(
+  const people = data.users.filter(
     (u) => ["helpdesk", "owner", "manager"].includes(u.roleId) && u.active,
   );
   const [f, setF] = useState({
     title: "",
     description: "",
     priority: "Medium",
-    assigneeId: agents[0]?.id ?? "",
+    assigneeId: "",
     ciIds: [] as string[],
   });
+  // The incident goes to the tenant of its first CI, so only people of that tenant can take it.
+  const rowTenant = data.cis.find((c) => c.id === f.ciIds[0])?.tenantId ?? forNew;
+  const agents = people.filter((u) => canUseTenant(u, rowTenant));
+  const assigneeId = agents.some((u) => u.id === f.assigneeId)
+    ? f.assigneeId
+    : (agents[0]?.id ?? "");
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const bad = {
@@ -91,7 +98,7 @@ function NewIncident({ onClose, data }: { onClose: () => void; data: Data }) {
       priority: f.priority as Priority,
       status: "New",
       ciIds: f.ciIds,
-      assigneeId: f.assigneeId,
+      assigneeId,
       reporterId: getActor().user.id,
       problemId: null,
       createdAt: nowIso(),
@@ -155,7 +162,7 @@ function NewIncident({ onClose, data }: { onClose: () => void; data: Data }) {
             {(id) => (
               <SimpleSelect
                 id={id}
-                value={f.assigneeId}
+                value={assigneeId}
                 onChange={(v) => setF({ ...f, assigneeId: v })}
                 options={agents.map((u) => ({ value: u.id, label: u.name }))}
               />
@@ -245,7 +252,7 @@ function IncidentSheet({ inc, data, onClose }: { inc: Incident; data: Data; onCl
                   disabled={!edit}
                   value={inc.assigneeId}
                   options={data.users
-                    .filter((u) => u.active)
+                    .filter((u) => u.active && canUseTenant(u, inc.tenantId))
                     .map((u) => ({ value: u.id, label: u.name }))}
                   onChange={(v) => save({ assigneeId: v }, "Assignee updated")}
                 />

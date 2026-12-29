@@ -2,7 +2,14 @@
 import { useCallback, useMemo } from "react";
 import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
-import { defaultTenant, effectiveTenant, inScope, visibleTenants } from "@/lib/tenancy";
+import {
+  defaultTenant,
+  effectiveTenant,
+  inScope,
+  sharesTenant,
+  visibleTenants,
+} from "@/lib/tenancy";
+import type { User } from "@/types";
 
 /**
  * The signed-in user's tenant view: the tenant picked in the header as it applies to them, the
@@ -18,8 +25,14 @@ export function useTenant() {
     (rowTenant: string | undefined) => (user ? inScope(user, selected, rowTenant) : true),
     [user, selected],
   );
+  const seesUser = useCallback(
+    (other: Pick<User, "tenantIds">) => (user ? sharesTenant(user, other) : true),
+    [user],
+  );
   return useMemo(
     () => ({
+      /** May the signed-in user see this person? Only people who share a tenant with them. */
+      seesUser,
       /** The header's choice for this user: a tenant id, or "all" (all of theirs). */
       active: user ? effectiveTenant(user, selected) : selected,
       /** Active tenants this user may pick. */
@@ -29,7 +42,7 @@ export function useTenant() {
       /** The tenant a new row goes to. */
       forNew: user ? defaultTenant(user, selected, tenants) : (tenants[0]?.id ?? ""),
     }),
-    [user, selected, tenants, shows],
+    [user, selected, tenants, shows, seesUser],
   );
 }
 

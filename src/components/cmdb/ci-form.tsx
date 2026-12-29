@@ -1,10 +1,11 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarIcon, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -230,6 +231,13 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
     formState: { errors, isSubmitting },
   } = form;
   const typeId = useWatch({ control, name: "typeId" });
+  const formTenant = useWatch({ control, name: "tenantId" });
+  const { seesUser } = useTenant();
+  // An owner who doesn't work in the tenant the CI moves to can't keep it.
+  useEffect(() => {
+    const owner = users.find((u) => u.id === form.getValues("ownerId"));
+    if (owner && !canUseTenant(owner, formTenant)) form.setValue("ownerId", "");
+  }, [formTenant, users, form]);
   const type = types.find((x) => x.id === typeId);
 
   const submit = form.handleSubmit(async (v) => {
@@ -333,7 +341,9 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
           <FormRow label="Owner">
             {select(
               "ownerId",
-              users.filter((u) => u.active).map((u) => ({ value: u.id, label: u.name })),
+              users
+                .filter((u) => u.active && seesUser(u) && canUseTenant(u, formTenant))
+                .map((u) => ({ value: u.id, label: u.name })),
             )}
           </FormRow>
           <FormRow label="Tenant">

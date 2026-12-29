@@ -45,6 +45,17 @@ export function canUseTenant(user: Member, tenantId: string | undefined): boolea
   return !mine || mine.has(tenantId);
 }
 
+/**
+ * May `viewer` see `other`? Yes when they share a tenant. Someone who works in every tenant shares one
+ * with everybody.
+ */
+export function sharesTenant(viewer: Member, other: Member): boolean {
+  const a = userTenants(viewer);
+  const b = userTenants(other);
+  if (!a || !b) return true;
+  return [...a].some((t) => b.has(t));
+}
+
 /** The header's choice as it applies to this user: a tenant they can't use falls back to all of theirs. */
 export function effectiveTenant(user: Member, selected: string): string {
   return selected !== ALL_TENANTS && canUseTenant(user, selected) ? selected : ALL_TENANTS;
@@ -202,4 +213,43 @@ export function tenantOutside(
     }
   }
   return null;
+}
+
+/** Fields of tenant rows that give the row to a person. */
+const PERSON_FIELDS = [
+  "ownerId",
+  "assigneeId",
+  "reporterId",
+  "requesterId",
+  "approverId",
+  "approvedBy",
+] as const;
+
+/**
+ * Does a write give a row to someone who doesn't work in that row's tenant, or to an id that is no
+ * one? Only new values count: a row that already points at someone, in the same tenant, keeps working.
+ */
+export function personOutside(before: Database, changes: Partial<Database>): boolean {
+  const people = new Map<string, User>();
+  for (const u of [...before.users, ...(changes.users ?? [])]) people.set(u.id, u);
+  for (const key of Object.keys(changes) as CollectionKey[]) {
+    if (!TENANT_ROWS.has(key)) continue;
+    const next = changes[key] as unknown as (Row & Record<string, unknown>)[] | undefined;
+    const prev = before[key] as unknown as (Row & Record<string, unknown>)[];
+    if (!next || next === prev) continue;
+    const old = new Map(prev.map((row) => [row.id, row]));
+    for (const row of next) {
+      const found = old.get(row.id);
+      if (found === row) continue;
+      // A row that moves tenant (or a new row that reuses an id) is checked in full.
+      const was = found && found.tenantId === row.tenantId ? found : undefined;
+      for (const field of PERSON_FIELDS) {
+        const id = row[field];
+        if (typeof id !== "string" || (was && id === was[field])) continue;
+        const person = people.get(id);
+        if (!person || !canUseTenant(person, row.tenantId)) return true;
+      }
+    }
+  }
+  return false;
 }

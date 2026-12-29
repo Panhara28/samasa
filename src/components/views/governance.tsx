@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { differenceInHours } from "date-fns";
 import { Plus, Save } from "lucide-react";
 import Link from "next/link";
@@ -277,7 +278,7 @@ function Governance({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                         )
                       }
                       options={data.users
-                        .filter((u) => u.active)
+                        .filter((u) => u.active && canUseTenant(u, c.tenantId))
                         .map((u) => ({ value: u.id, label: u.name }))}
                     />
                   </li>

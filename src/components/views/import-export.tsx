@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { CircleCheck, Download, FileSpreadsheet, Upload } from "lucide-react";
 import Link from "next/link";
@@ -138,6 +139,8 @@ function Importer({ data }: { data: Data }) {
       if (values.status && !status) errors.status = "Unknown status";
       if (values.environment && !environment) errors.environment = "Use Prod, UAT or Dev";
       if (values.owner && !owner) errors.owner = "No such user";
+      else if (owner && !canUseTenant(owner, forNewTenant))
+        errors.owner = "Owner does not work in this tenant";
       if (values.ipAddress && !IPV4.test(values.ipAddress))
         errors.ipAddress = "Not a valid IPv4 address";
       return {
@@ -243,7 +246,7 @@ function Importer({ data }: { data: Data }) {
                 variant="outline"
                 onClick={() =>
                   accept(
-                    Papa.parse<RawRow>(importSample(data.users), {
+                    Papa.parse<RawRow>(importSample(data.users, forNewTenant), {
                       header: true,
                       skipEmptyLines: true,
                     }).data,
@@ -256,7 +259,9 @@ function Importer({ data }: { data: Data }) {
               </Button>
               <Button
                 variant="ghost"
-                onClick={() => downloadFile("cmdb-import-sample.csv", importSample(data.users))}
+                onClick={() =>
+                  downloadFile("cmdb-import-sample.csv", importSample(data.users, forNewTenant))
+                }
               >
                 <Download />
                 Download the sample

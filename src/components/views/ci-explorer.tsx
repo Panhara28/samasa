@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { BookmarkPlus, Bookmark, Download, Plus, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -340,7 +341,7 @@ function Explorer({ data }: { data: Data }) {
                       value=""
                       disabled={!ok.length}
                       options={data.users
-                        .filter((u) => u.active)
+                        .filter((u) => u.active && ok.every((c) => canUseTenant(u, c.tenantId)))
                         .map((u) => ({ value: u.id, label: u.name }))}
                       onChange={(v) =>
                         void runAction(

@@ -5,7 +5,7 @@ import { loadCollection } from "@/lib/api";
 import { useDb, useLoadStatus, type LoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
 import { useTenant } from "@/hooks/use-tenant";
-import type { CollectionKey, Database } from "@/types";
+import type { CollectionKey, Database, User } from "@/types";
 
 /** Keep the rows the user's tenant view shows; rows without a tenantId are shared by everyone. */
 function scope<T>(rows: T[], shows: (tenantId: string | undefined) => boolean): T[] {
@@ -16,7 +16,7 @@ export function useResources<K extends CollectionKey>(
   keys: readonly K[],
 ): { status: LoadStatus; data: Pick<Database, K>; retry: () => void } {
   const ready = useSession((s) => s.ready);
-  const { shows } = useTenant();
+  const { shows, seesUser } = useTenant();
   const raw = useDb(useShallow((s) => keys.map((k) => s.db[k]) as unknown[]));
   const statuses = useLoadStatus(useShallow((s) => keys.map((k) => s.status[k])));
   const missing = keys.filter((_, i) => statuses[i] === undefined).join(",");
@@ -29,9 +29,12 @@ export function useResources<K extends CollectionKey>(
   const data = useMemo(() => {
     const names = keyList.split(",");
     return Object.fromEntries(
-      names.map((k, i) => [k, scope(raw[i] as unknown[], shows)]),
+      names.map((k, i) => [
+        k,
+        k === "users" ? (raw[i] as User[]).filter(seesUser) : scope(raw[i] as unknown[], shows),
+      ]),
     ) as unknown as Pick<Database, K>;
-  }, [raw, keyList, shows]);
+  }, [raw, keyList, shows, seesUser]);
 
   const status: LoadStatus = statuses.includes("error")
     ? "error"
