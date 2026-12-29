@@ -13,7 +13,13 @@ export function downloadFile(name: string, content: string, mime = "text/csv;cha
 export type Cell = string | number | boolean | null;
 
 /** True for text a spreadsheet would run as a formula (CSV injection). */
-export const isFormulaLike = (v: Cell): boolean => typeof v === "string" && /^[=+\-@\t\r]/.test(v);
+/**
+ * Text a spreadsheet may run as a formula: it starts with a tab or carriage return, or its first
+ * character after any whitespace (non-breaking and full-width spaces included) is = + - @ or the
+ * full-width ＝ ＋ － ＠. Some apps trim leading spaces or fold full-width characters before parsing.
+ */
+const FORMULA_START = /^(?:[\t\r]|\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/;
+export const isFormulaLike = (v: Cell): boolean => typeof v === "string" && FORMULA_START.test(v);
 
 /**
  * How a downloadable file names a person: their name, unless the formula guard would change it, then

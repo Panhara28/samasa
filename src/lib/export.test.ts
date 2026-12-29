@@ -122,6 +122,11 @@ describe("toCsv", () => {
     expect(header).toEqual(["'=cmd()", "name"]);
   });
 
+  it("guards full-width and space-led formulas in the file", () => {
+    const csv = toCsv([{ name: '\uFF1DHYPERLINK("x")', note: " =1+1" }]);
+    expect(csv.split("\r\n")[1]).toBe(`"'\uFF1DHYPERLINK(""x"")",' =1+1`);
+  });
+
   it("returns an empty string for no rows", () => {
     expect(toCsv([])).toBe("");
   });
@@ -135,7 +140,20 @@ describe("isFormulaLike", () => {
     ["@a", true],
     ["\tx", true],
     ["\rx", true],
+    // full-width signs, and signs after leading whitespace
+    ["\uFF1DSUM(1)", true],
+    ["\uFF0B855", true],
+    ["\uFF0Dx", true],
+    ["\uFF20a", true],
+    [" =SUM(1)", true],
+    ["   +855", true],
+    ["\n=1", true],
+    ["\u00A0=1", true],
+    ["\u3000\uFF1D1", true],
     ["a=1", false],
+    [" a=1", false],
+    ["   ", false],
+    ["Phnom Penh DC1", false],
     ["", false],
     [-5, false],
     [null, false],
