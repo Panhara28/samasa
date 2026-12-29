@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { Pencil, Plus, Workflow } from "lucide-react";
 import Link from "next/link";
@@ -54,12 +55,14 @@ function ServiceForm({
   onClose: () => void;
 }) {
   const { forNew: forNewTenant } = useTenant();
+  const serviceTenant = service?.tenantId ?? forNewTenant;
+  const people = data.users.filter((u) => canUseTenant(u, serviceTenant));
   const [f, setF] = useState({
     name: service?.name ?? "",
     description: service?.description ?? "",
     criticality: service?.criticality ?? "Medium",
     sla: String(service?.sla ?? 99.5),
-    ownerId: service?.ownerId ?? data.users[0].id,
+    ownerId: service?.ownerId ?? people[0]?.id ?? "",
     supportingCiIds: service?.supportingCiIds ?? [],
   });
   const [busy, setBusy] = useState(false);
@@ -168,7 +171,7 @@ function ServiceForm({
                 id={id}
                 value={f.ownerId}
                 onChange={(v) => setF({ ...f, ownerId: v })}
-                options={data.users.map((u) => ({ value: u.id, label: u.name }))}
+                options={people.map((u) => ({ value: u.id, label: u.name }))}
               />
             )}
           </FormRow>

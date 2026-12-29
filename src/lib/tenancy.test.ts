@@ -7,6 +7,8 @@ import {
   defaultTenant,
   effectiveTenant,
   inScope,
+  personOutside,
+  sharesTenant,
   tenantOutside,
   visibleTenants,
 } from "./tenancy";
@@ -193,5 +195,44 @@ describe("tenantOutside", () => {
       const notifications = db.notifications.map((n) => ({ ...n, read: true }));
       expect(tenantOutside(hq, db, { notifications })).toBeNull();
     });
+  });
+});
+
+describe("people and tenants", () => {
+  const user = (id: string) => db.users.find((u) => u.id === id)!;
+
+  it("shows people who share a tenant; people of every tenant share one with everybody", () => {
+    expect(sharesTenant(user("U-04"), user("U-03"))).toBe(true); // both Head Office
+    expect(sharesTenant(user("U-04"), user("U-09"))).toBe(false); // Head Office / Regional Branches
+    expect(sharesTenant(user("U-04"), user("U-01"))).toBe(true);
+    expect(sharesTenant(user("U-01"), user("U-09"))).toBe(true);
+  });
+
+  it("gives seed rows only to people who work in their tenant", () => {
+    const rows = [...db.cis, ...db.incidents, ...db.problems, ...db.services];
+    const strays = rows.filter((row) =>
+      (["ownerId", "assigneeId"] as const).some((field) => {
+        const id = (row as unknown as Record<string, unknown>)[field];
+        return typeof id === "string" && !canUseTenant(user(id), row.tenantId);
+      }),
+    );
+    expect(strays.map((r) => r.id)).toEqual([]);
+  });
+
+  it("refuses giving a row to someone outside its tenant, but leaves existing ones alone", () => {
+    const inc = db.incidents.find((i) => i.tenantId === "T-1")!;
+    const assign = (assigneeId: string, title = inc.title) => ({
+      incidents: db.incidents.map((i) => (i.id === inc.id ? { ...i, assigneeId, title } : i)),
+    });
+    expect(personOutside(db, assign("U-09"))?.id).toBe("U-09");
+    expect(personOutside(db, assign("U-03"))).toBeNull();
+    expect(personOutside(db, assign("U-02"))).toBeNull(); // every tenant
+    // An old row pointing elsewhere can still be edited without touching that field.
+    const odd = { ...db, incidents: assign("U-09").incidents };
+    expect(
+      personOutside(odd, {
+        incidents: odd.incidents.map((i) => (i.id === inc.id ? { ...i, title: "x" } : i)),
+      }),
+    ).toBeNull();
   });
 });

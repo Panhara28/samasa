@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { Loader2, Plus, Send } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -245,7 +246,7 @@ function IncidentSheet({ inc, data, onClose }: { inc: Incident; data: Data; onCl
                   disabled={!edit}
                   value={inc.assigneeId}
                   options={data.users
-                    .filter((u) => u.active)
+                    .filter((u) => u.active && canUseTenant(u, inc.tenantId))
                     .map((u) => ({ value: u.id, label: u.name }))}
                   onChange={(v) => save({ assigneeId: v }, "Assignee updated")}
                 />

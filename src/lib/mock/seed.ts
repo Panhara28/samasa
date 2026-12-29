@@ -281,6 +281,9 @@ export function createSeed(now: Date = new Date()): Database {
       : [REGIONAL_STAFF.has(i + 1) ? "T-2" : "T-1"],
   }));
   const owners = users.filter((u) => ["owner", "manager", "admin"].includes(u.roleId));
+  /** People who may work in a tenant: rows are only given to them (a pick still takes one roll). */
+  const inTenant = (list: User[], tenantId: string) =>
+    list.filter((u) => !u.tenantIds.length || u.tenantIds.includes(tenantId));
 
   // ── Configuration items ───────────────────────────────────────────────────
   const cis: CI[] = [];
@@ -326,7 +329,7 @@ export function createSeed(now: Date = new Date()): Database {
       environment: env,
       tenantId,
       lifecycleStage: stage,
-      ownerId: r.chance(0.09) ? null : r.pick(owners).id,
+      ownerId: r.chance(0.09) ? null : r.pick(inTenant(owners, tenantId)).id,
       location:
         typeId === "cloud"
           ? "Cloud"
@@ -604,7 +607,7 @@ export function createSeed(now: Date = new Date()): Database {
     return {
       id: `SVC-${i + 1}`,
       ...s,
-      ownerId: owners[i + 1].id,
+      ownerId: inTenant(owners, ci.tenantId)[(i + 1) % inTenant(owners, ci.tenantId).length].id,
       ciId: ci.id,
       art: i,
       tenantId: ci.tenantId,
@@ -651,7 +654,7 @@ export function createSeed(now: Date = new Date()): Database {
       priority: r.pick(["Critical", "High", "High", "Medium", "Medium", "Low"] as const),
       status,
       ciIds: [ci.id],
-      assigneeId: r.pick(helpdesk).id,
+      assigneeId: r.pick(inTenant(helpdesk, ci.tenantId)).id,
       reporterId: r.pick(users).id,
       problemId: null,
       createdAt: ago(age),
@@ -694,7 +697,7 @@ export function createSeed(now: Date = new Date()): Database {
       priority: r.pick(["High", "Medium", "Critical"] as const),
       ciIds: [ci.id],
       incidentIds: linked.map((x) => x.id),
-      ownerId: r.pick(owners).id,
+      ownerId: r.pick(inTenant(owners, ci.tenantId)).id,
       createdAt: ago(r.int(5, 120)),
       tenantId: ci.tenantId,
     };

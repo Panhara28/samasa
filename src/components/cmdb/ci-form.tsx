@@ -1,4 +1,5 @@
 "use client";
+import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarIcon, Loader2 } from "lucide-react";
@@ -230,6 +231,8 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
     formState: { errors, isSubmitting },
   } = form;
   const typeId = useWatch({ control, name: "typeId" });
+  const formTenant = useWatch({ control, name: "tenantId" });
+  const { seesUser } = useTenant();
   const type = types.find((x) => x.id === typeId);
 
   const submit = form.handleSubmit(async (v) => {
@@ -333,7 +336,9 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
           <FormRow label="Owner">
             {select(
               "ownerId",
-              users.filter((u) => u.active).map((u) => ({ value: u.id, label: u.name })),
+              users
+                .filter((u) => u.active && seesUser(u) && canUseTenant(u, formTenant))
+                .map((u) => ({ value: u.id, label: u.name })),
             )}
           </FormRow>
           <FormRow label="Tenant">
