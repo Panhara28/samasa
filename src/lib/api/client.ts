@@ -217,39 +217,41 @@ export const newId = (prefix: string) =>
   );
 export const nowIso = () => stable("time", () => new Date().toISOString());
 
-/** Typed CRUD for any collection that needs no extra business rules. */
+/** The kinds of write `resource()` makes, so a rule can tell creating from changing. */
+export type WriteKind = "create" | "update" | "remove" | "replaceAll";
+
 /**
  * Who may write a collection, as the server would check it. `what` names the collection in the
  * refusal: "The Helpdesk role cannot change discovery scans."
  */
 export interface WriteRule {
-  allow: (actor: Actor) => boolean;
+  allow: (actor: Actor, kind: WriteKind) => boolean;
   what: string;
 }
 
 /**
- * Load and write one collection. With a rule, every write checks it first, inside the write, so a
+ * Typed load and write for one collection that needs no extra business rules. With a rule, every write checks it first, inside the write, so a
  * replay after a failed write checks again; a refused write changes nothing and rejects with 403.
  */
 export function resource<K extends CollectionKey>(key: K, rule?: WriteRule) {
   type T = Database[K][number] & Row;
   const rows = (db: Database) => db[key] as unknown as T[];
   const patch = (list: T[]) => ({ [key]: list }) as unknown as Partial<Database>;
-  const write = (change: (db: Database) => T[]) =>
+  const write = (kind: WriteKind, change: (db: Database) => T[]) =>
     mutate((db) => {
       if (rule) {
         const actor = actorIn(db);
-        if (!rule.allow(actor))
+        if (!rule.allow(actor, kind))
           throw new ApiError(`The ${actor.role.name} role cannot change ${rule.what}.`, 403);
       }
       return patch(change(db));
     });
   return {
     load: () => loadCollection(key),
-    create: (row: T) => write((db) => [row, ...rows(db)]),
+    create: (row: T) => write("create", (db) => [row, ...rows(db)]),
     update: (id: string, changes: Partial<T>) =>
-      write((db) => rows(db).map((x) => (x.id === id ? { ...x, ...changes } : x))),
-    remove: (id: string) => write((db) => rows(db).filter((x) => x.id !== id)),
-    replaceAll: (list: T[]) => write(() => list),
+      write("update", (db) => rows(db).map((x) => (x.id === id ? { ...x, ...changes } : x))),
+    remove: (id: string) => write("remove", (db) => rows(db).filter((x) => x.id !== id)),
+    replaceAll: (list: T[]) => write("replaceAll", () => list),
   };
 }

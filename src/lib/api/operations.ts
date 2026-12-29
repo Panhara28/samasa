@@ -40,7 +40,9 @@ export const incidentsApi = resource("incidents", cap("tickets", "incidents"));
 export const problemsApi = resource("problems", cap("tickets", "problems"));
 export const changesApi = resource("changes", cap("tickets", "changes"));
 export const servicesApi = resource("services", {
-  allow: (a) => canOnCi(a, "edit", "service"),
+  // Like the page: create needs create, removing needs delete, any other change needs edit.
+  allow: (a, kind) =>
+    canOnCi(a, kind === "create" ? "create" : kind === "remove" ? "delete" : "edit", "service"),
   what: "business services",
 });
 export const scansApi = resource("scans", cap("discovery", "discovery scans"));

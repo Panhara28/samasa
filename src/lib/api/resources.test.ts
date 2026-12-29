@@ -49,7 +49,7 @@ const guarded: [CollectionKey, Writable, string, string, string][] = [
   ["training", api.trainingApi, "U-05", "U-04", "Helpdesk"],
   ["policies", api.policiesApi, "U-05", "U-04", "Helpdesk"],
   ["ciTypes", api.ciTypesApi, "U-02", "U-03", "CI Owner"],
-  ["services", api.servicesApi, "U-03", "U-04", "Helpdesk"],
+  ["services", api.servicesApi, "U-02", "U-04", "Helpdesk"],
 ];
 
 const rows = (key: CollectionKey) => getDb()[key] as unknown as { id: string }[];
@@ -72,6 +72,17 @@ describe("generic writes", () => {
     const id = rows(key)[0].id;
     await store.remove(id);
     expect(rows(key).some((r) => r.id === id)).toBe(false);
+  });
+
+  it("services: CI Owner may edit a service but not create or remove one", async () => {
+    useSession.setState({ userId: "U-03" });
+    const s = getDb().services[0];
+    await api.servicesApi.update(s.id, { name: "Edited by owner" });
+    expect(getDb().services[0].name).toBe("Edited by owner");
+    await expect(api.servicesApi.create({ ...s, id: "SVC-NEW" })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(api.servicesApi.remove(s.id)).rejects.toMatchObject({ status: 403 });
   });
 
   it.each([
