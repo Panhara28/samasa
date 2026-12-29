@@ -167,7 +167,13 @@ describe("setup task checks", () => {
       state: "Implemented",
       createdAt: STARTED,
     });
-    db.audit.push({ ...seed.audit[0], action: "update", ciId: target.id, timestamp: STARTED });
+    db.audit.push({
+      ...seed.audit[0],
+      action: "update",
+      subject: "ci",
+      subjectId: target.id,
+      timestamp: STARTED,
+    });
     expect(isDone("update", db)).toBe(false);
     db.audit[0] = { ...db.audit[0], timestamp: later(5) };
     expect(isDone("update", db)).toBe(true);

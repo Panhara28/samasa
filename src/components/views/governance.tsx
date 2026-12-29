@@ -112,7 +112,8 @@ function Governance({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
     c,
     ok: data.audit.some(
       (a) =>
-        c.ciIds.includes(a.ciId) &&
+        a.subject === "ci" &&
+        c.ciIds.includes(a.subjectId) &&
         Math.abs(differenceInHours(new Date(a.timestamp), new Date(c.plannedEnd))) <= 48,
     ),
   }));

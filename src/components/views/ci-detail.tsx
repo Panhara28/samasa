@@ -215,7 +215,7 @@ function Detail({ ci, data }: { ci: CI; data: Data }) {
   const licenses = data.licenses.filter((l) => l.ciIds.includes(ci.id));
   const vulns = data.vulnerabilities.filter((v) => v.affectedCiIds.includes(ci.id));
   const drift = data.drift.filter((d) => d.ciId === ci.id);
-  const history = data.audit.filter((a) => a.ciId === ci.id);
+  const history = data.audit.filter((a) => a.subject === "ci" && a.subjectId === ci.id);
   const services = data.services.filter(
     (s) => s.ciId === ci.id || s.supportingCiIds.includes(ci.id),
   );

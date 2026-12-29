@@ -15,8 +15,10 @@ import type {
   ReconciliationConflict,
   ScanRun,
   License,
+  HaNode,
 } from "@/types";
-import { auditRow, updateCi } from "./cis";
+import { auditEvent, auditRow, updateCi } from "./cis";
+import { auditChange } from "@/lib/audit";
 import {
   actorIn,
   ApiError,
@@ -183,8 +185,16 @@ export async function resolveDrift(
 export function saveCiType(type: CIType): Promise<void> {
   return mutate((db) => {
     allow(db, canManageCiTypes, "change CI types");
-    const isNew = !db.ciTypes.some((t) => t.id === type.id);
+    const old = db.ciTypes.find((t) => t.id === type.id);
+    const isNew = !old;
+    // One event for a new type; one per changed part of an existing one.
+    const audit = !old
+      ? [auditEvent("ciType", type, "create", null, null, type.name)]
+      : (["name", "icon", "category", "description", "attributes"] as const)
+          .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(type[k]))
+          .map((k) => auditEvent("ciType", type, "update", k, ...auditChange(old[k], type[k])));
     return {
+      ...(audit.length ? { audit: [...audit, ...db.audit] } : {}),
       ciTypes: isNew ? [...db.ciTypes, type] : db.ciTypes.map((t) => (t.id === type.id ? type : t)),
       cis: db.cis.map((c) =>
         c.typeId === type.id ? { ...c, completenessScore: completeness(c, type) } : c,
@@ -215,7 +225,13 @@ export function saveCiType(type: CIType): Promise<void> {
 export function deleteCiType(id: string): Promise<void> {
   return mutate((db) => {
     allow(db, canManageCiTypes, "delete CI types");
-    return { ciTypes: db.ciTypes.filter((t) => t.id !== id) };
+    const old = db.ciTypes.find((t) => t.id === id);
+    return {
+      ciTypes: db.ciTypes.filter((t) => t.id !== id),
+      ...(old
+        ? { audit: [auditEvent("ciType", old, "delete", null, old.name, null), ...db.audit] }
+        : {}),
+    };
   });
 }
 
@@ -268,7 +284,23 @@ export function runWorkflow(w: Workflow): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "admin") || hasCapability(a, "approve"), "run workflows");
     const requesterId = actorIn(db).user.id;
+    const stored = db.workflows.find((x) => x.id === w.id);
     return {
+      ...(stored
+        ? {
+            audit: [
+              auditEvent(
+                "workflow",
+                stored,
+                "update",
+                "runs",
+                String(stored.runs),
+                String(stored.runs + 1),
+              ),
+              ...db.audit,
+            ],
+          }
+        : {}),
       workflows: db.workflows.map((x) =>
         x.id === w.id ? { ...x, runs: x.runs + 1, lastRun: nowIso() } : x,
       ),
@@ -295,7 +327,21 @@ export function runWorkflow(w: Workflow): Promise<void> {
 export function linkIncidentToProblem(incidentId: string, problemId: string): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "tickets"), "link incidents to problems");
+    // A relate event on each problem the incident joins or leaves.
+    const audit = db.problems.flatMap((p) => {
+      const had = p.incidentIds.includes(incidentId);
+      if (p.id === problemId && !had)
+        return [
+          auditEvent("problem", { ...p, name: p.title }, "relate", "incidents", null, incidentId),
+        ];
+      if (p.id !== problemId && had)
+        return [
+          auditEvent("problem", { ...p, name: p.title }, "relate", "incidents", incidentId, null),
+        ];
+      return [];
+    });
     return {
+      ...(audit.length ? { audit: [...audit, ...db.audit] } : {}),
       incidents: db.incidents.map((i) => (i.id === incidentId ? { ...i, problemId } : i)),
       problems: db.problems.map((p) => ({
         ...p,
@@ -313,6 +359,17 @@ export function raiseProblem(problem: Problem): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "tickets"), "raise problems");
     return {
+      audit: [
+        auditEvent(
+          "problem",
+          { ...problem, name: problem.title },
+          "create",
+          null,
+          null,
+          problem.title,
+        ),
+        ...db.audit,
+      ],
       problems: [{ ...problem, ownerId: actorIn(db).user.id }, ...db.problems],
       incidents: db.incidents.map((i) =>
         problem.incidentIds.includes(i.id) ? { ...i, problemId: problem.id } : i,
@@ -340,10 +397,19 @@ export function markNotificationsRead(id?: string): Promise<void> {
 export function takeHaNodeOffline(id: string): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "admin"), "run a failover");
+    const node = db.haNodes.find((n) => n.id === id);
     return {
       haNodes: db.haNodes.map((n) =>
         n.id === id ? { ...n, status: "Offline" as const, cpu: 0, memory: 0 } : n,
       ),
+      ...(node && node.status !== "Offline"
+        ? {
+            audit: [
+              auditEvent("haNode", node, "update", "status", node.status, "Offline"),
+              ...db.audit,
+            ],
+          }
+        : {}),
     };
   });
 }
@@ -352,7 +418,15 @@ export function takeHaNodeOffline(id: string): Promise<void> {
 export function swapHaRoles(primaryId: string, standbyId: string): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "admin"), "run a failover");
+    const swapped = db.haNodes.filter((n) => n.id === standbyId || n.id === primaryId);
+    const roleAfter = (n: HaNode): HaNode["role"] => (n.id === standbyId ? "Primary" : "Standby");
     return {
+      audit: [
+        ...swapped
+          .filter((n) => n.role !== roleAfter(n))
+          .map((n) => auditEvent("haNode", n, "update", "role", n.role, roleAfter(n))),
+        ...db.audit,
+      ],
       haNodes: db.haNodes.map((n) =>
         n.id === standbyId
           ? { ...n, role: "Primary" as const, cpu: 38, lagMs: 0 }

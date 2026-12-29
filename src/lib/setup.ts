@@ -478,8 +478,9 @@ export const PHASES: SetupPhase[] = [
           return db.audit.some(
             (a) =>
               a.action === "update" &&
-              ids.has(a.ciId) &&
-              db.changes.some((c) => c.ciIds.includes(a.ciId) && c.createdAt < a.timestamp),
+              a.subject === "ci" &&
+              ids.has(a.subjectId) &&
+              db.changes.some((c) => c.ciIds.includes(a.subjectId) && c.createdAt < a.timestamp),
           );
         },
       },

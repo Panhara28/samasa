@@ -21,7 +21,8 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { downloadCsv } from "@/lib/export";
 import { fmtDate, fmtDateTime, humanize } from "@/lib/format";
-import { AUDIT_ACTIONS, type AuditEvent, type Database } from "@/types";
+import { SUBJECT_LABEL } from "@/lib/audit";
+import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditEvent, type Database } from "@/types";
 
 const KEYS = ["audit", "users", "cis", "ciTypes"] as const;
 function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
@@ -31,6 +32,7 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const view = url.get("view", "table");
   const q = url.get("q").toLowerCase();
   const actions = url.get("action");
+  const kinds = url.get("kind");
   const users = url.get("user");
   const days = Number(url.get("days")) || 0;
   const rows = useMemo(() => {
@@ -38,14 +40,15 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
     return data.audit.filter(
       (e) =>
         (!q ||
-          `${e.ciName} ${e.ciId} ${e.field} ${e.oldValue} ${e.newValue}`
+          `${e.subjectName} ${e.subjectId} ${e.field} ${e.oldValue} ${e.newValue}`
             .toLowerCase()
             .includes(q)) &&
         (!actions || actions.split(",").includes(e.action)) &&
+        (!kinds || kinds.split(",").includes(e.subject)) &&
         (!users || users.split(",").includes(e.userId)) &&
         e.timestamp >= since,
     );
-  }, [data.audit, q, actions, users, days]);
+  }, [data.audit, q, actions, kinds, users, days]);
   const name = (id: string) => data.users.find((u) => u.id === id)?.name ?? id;
   const columns = useMemo<Column<AuditEvent>[]>(
     () => [
@@ -56,10 +59,20 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
         cell: (e) => fmtDateTime(e.timestamp),
       },
       {
-        id: "ci",
-        header: "CI",
-        value: (e) => e.ciName,
-        cell: (e) => (e.action === "delete" ? e.ciName : <CiLink id={e.ciId} />),
+        id: "item",
+        header: "Item",
+        value: (e) => e.subjectName,
+        cell: (e) =>
+          e.subject === "ci" && e.action !== "delete" ? (
+            <CiLink id={e.subjectId} />
+          ) : (
+            <span>
+              <span className="font-medium">{e.subjectName}</span>
+              <span className="ml-1.5 text-xs text-muted-foreground">
+                {SUBJECT_LABEL[e.subject]}
+              </span>
+            </span>
+          ),
       },
       {
         id: "action",
@@ -94,7 +107,7 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
     <>
       <Input
         aria-label="Search audit trail"
-        placeholder="CI, field or value…"
+        placeholder="Item, field or value…"
         className="w-full sm:w-60"
         value={url.get("q")}
         onChange={(e) => url.set({ q: e.target.value })}
@@ -104,6 +117,12 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
         options={AUDIT_ACTIONS.map((a) => ({ value: a, label: humanize(a) }))}
         selected={url.list("action")}
         onChange={(v) => url.set({ action: v.join(",") })}
+      />
+      <FacetFilter
+        label="Kind"
+        options={AUDIT_SUBJECTS.map((k) => ({ value: k, label: SUBJECT_LABEL[k] }))}
+        selected={url.list("kind")}
+        onChange={(v) => url.set({ kind: v.join(",") })}
       />
       <FacetFilter
         label="User"
@@ -126,7 +145,7 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
       action={
         <Button
           variant="outline"
-          onClick={() => url.set({ q: null, action: null, user: null, days: null })}
+          onClick={() => url.set({ q: null, action: null, kind: null, user: null, days: null })}
         >
           Clear filters
         </Button>
@@ -165,7 +184,8 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                   "audit-trail.csv",
                   rows.map((e) => ({
                     when: e.timestamp,
-                    ci: e.ciName,
+                    item: e.subjectName,
+                    kind: SUBJECT_LABEL[e.subject],
                     action: e.action,
                     field: e.field && fieldLabel(e.field, data.ciTypes),
                     old: e.oldValue,
@@ -207,7 +227,7 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                           className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg text-left hover:bg-muted/50 focus-visible:outline-2"
                         >
                           <StatusBadge value={e.action} />
-                          <span className="font-medium">{e.ciName}</span>
+                          <span className="font-medium">{e.subjectName}</span>
                           <AuditDiff event={e} />
                           <span className="ml-auto text-xs text-muted-foreground">
                             {name(e.userId)}, {fmtDateTime(e.timestamp).split(", ")[1]}
@@ -235,9 +255,10 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
           {open && (
             <>
               <DialogHeader>
-                <DialogTitle>{open.ciName}</DialogTitle>
+                <DialogTitle>{open.subjectName}</DialogTitle>
                 <DialogDescription>
-                  {fmtDateTime(open.timestamp)} by {name(open.userId)}
+                  {SUBJECT_LABEL[open.subject]}, {fmtDateTime(open.timestamp)} by{" "}
+                  {name(open.userId)}
                 </DialogDescription>
               </DialogHeader>
               <Details

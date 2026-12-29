@@ -768,8 +768,9 @@ export function createSeed(now: Date = new Date()): Database {
     ] as const);
     const base = {
       id: `AUD-${pad(i + 1)}`,
-      ciId: ci.id,
-      ciName: ci.name,
+      subject: "ci" as const,
+      subjectId: ci.id,
+      subjectName: ci.name,
       userId: r.pick(users.slice(0, 12)).id,
       timestamp: ago(Math.pow(r.next(), 2) * 90),
       tenantId: ci.tenantId,
@@ -780,8 +781,8 @@ export function createSeed(now: Date = new Date()): Database {
       return {
         ...base,
         action,
-        ciId: `CI-9${pad(i, 3)}`,
-        ciName: `${siteCode(ci.tenantId)}-old-${pad(i, 3)}`,
+        subjectId: `CI-9${pad(i, 3)}`,
+        subjectName: `${siteCode(ci.tenantId)}-old-${pad(i, 3)}`,
         field: null,
         oldValue: `${siteCode(ci.tenantId)}-old-${pad(i, 3)}`,
         newValue: null,
@@ -815,8 +816,9 @@ export function createSeed(now: Date = new Date()): Database {
       if (i % 5 === 4 || !ci) return;
       audit.push({
         id: `AUD-C${pad(i + 1, 3)}`,
-        ciId: ci.id,
-        ciName: ci.name,
+        subject: "ci",
+        subjectId: ci.id,
+        subjectName: ci.name,
         userId: c.requesterId,
         action: "update",
         field: "lifecycleStage",

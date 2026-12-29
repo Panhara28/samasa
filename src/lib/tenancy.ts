@@ -93,6 +93,8 @@ type Row = {
   tenantId?: string;
   tenantIds?: string[];
   allTenants?: boolean;
+  subject?: string;
+  subjectId?: string;
   ciId?: string;
   ciIds?: string[];
   supportingCiIds?: string[];
@@ -121,6 +123,8 @@ const TENANT_ROWS: ReadonlySet<CollectionKey> = new Set<CollectionKey>([
 const ciRefs = (row: Row): string[] =>
   [
     row.ciId,
+    // An audit event about a CI points at that CI.
+    row.subject === "ci" ? row.subjectId : undefined,
     row.sourceId,
     row.targetId,
     ...(row.ciIds ?? []),
