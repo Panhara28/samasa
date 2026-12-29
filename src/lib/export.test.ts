@@ -179,7 +179,8 @@ describe("unguard", () => {
     ["'O'Brien", "'O'Brien"], // a quote of the user's own
     ["'quoted'", "'quoted'"],
     ["plain", "plain"],
-    ["''=1", "''=1"], // only one quote is ours, and what follows it isn't formula-like
+    ["''=1", "'=1"], // the export guarded a value that was already '=1
+    ["''x", "''x"], // nothing formula-like after the quotes, so none of them is ours
   ])("unguard(%j) is %j", (value, expected) => {
     expect(unguard(value)).toBe(expected);
   });
@@ -195,6 +196,9 @@ describe("unguard", () => {
       "\t=1",
       "plain",
       "'already",
+      "'=x",
+      "''=x",
+      "'-1",
     ]) {
       const cell = toCsv([{ v }]).split("\r\n")[1] ?? toCsv([{ v }]).split("\n")[1];
       const read = cell.startsWith('"') ? cell.slice(1, -1).replace(/""/g, '"') : cell;

@@ -119,7 +119,7 @@ function Importer({ data }: { data: Data }) {
     return rows.map((raw, i) => {
       const values = Object.fromEntries(
         // A value our export guarded with a leading ' comes back as it was.
-        FIELDS.map((f) => [f, map[f] ? unguard((raw[map[f]] ?? "").trim()).trim() : ""]),
+        FIELDS.map((f) => [f, map[f] ? unguard((raw[map[f]] ?? "").trim()) : ""]),
       ) as Record<Field, string>;
       const errors: Checked["errors"] = {};
       const type = data.ciTypes.find((t) =>
