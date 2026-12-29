@@ -12,7 +12,6 @@ export function downloadFile(name: string, content: string, mime = "text/csv;cha
 
 export type Cell = string | number | boolean | null;
 
-/** True for text a spreadsheet would run as a formula (CSV injection). */
 /**
  * Text a spreadsheet may run as a formula: it starts with a tab or carriage return, or its first
  * character after any whitespace (non-breaking and full-width spaces included) is = + - @ or the
@@ -28,8 +27,22 @@ export const isFormulaLike = (v: Cell): boolean => typeof v === "string" && FORM
 export const personRef = (u: Pick<User, "name" | "email">) =>
   isFormulaLike(u.name) ? u.email : u.name;
 
+/**
+ * Does a value get the guard's `'`? Formula-like values do, and so does a value that already starts
+ * with `'` before something that does, so that `unguard` can tell the two apart.
+ */
+const needsGuard = (v: string): boolean =>
+  isFormulaLike(v) || (v.startsWith("'") && needsGuard(v.slice(1)));
+
 /** Prefix cells a spreadsheet would run as a formula. */
-const safe = (v: Cell): Cell => (isFormulaLike(v) ? `'${v}` : v);
+const safe = (v: Cell): Cell => (typeof v === "string" && needsGuard(v) ? `'${v}` : v);
+
+/**
+ * Undo the guard on a value read back from one of our files: drop the one leading `'` that `safe`
+ * added, so exporting and re-importing gives back exactly the same value. Any other quote stays.
+ */
+export const unguard = (v: string): string =>
+  v.startsWith("'") && needsGuard(v.slice(1)) ? v.slice(1) : v;
 
 /**
  * Build CSV text from rows. The first row's keys are the header. Every value and header cell goes

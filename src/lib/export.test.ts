@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadCsv, downloadFile, isFormulaLike, personRef, toCsv } from "./export";
+import { downloadCsv, downloadFile, isFormulaLike, personRef, toCsv, unguard } from "./export";
 
 // The tests run in Node, so stand in for the browser parts: a link element and object URLs.
 let link: { href: string; download: string; click: ReturnType<typeof vi.fn> };
@@ -167,5 +167,42 @@ describe("personRef", () => {
   it("uses the name, or the email when the name looks like a formula", () => {
     expect(personRef({ name: "Ana", email: "ana@example.com" })).toBe("Ana");
     expect(personRef({ name: "+Ana", email: "ana@example.com" })).toBe("ana@example.com");
+  });
+});
+
+describe("unguard", () => {
+  it.each([
+    ["'-edge-01", "-edge-01"],
+    ["'=SUM(1)", "=SUM(1)"],
+    ["'＝HYPERLINK(1)", "＝HYPERLINK(1)"],
+    ["' =1", " =1"],
+    ["'O'Brien", "'O'Brien"], // a quote of the user's own
+    ["'quoted'", "'quoted'"],
+    ["plain", "plain"],
+    ["''=1", "'=1"], // the export guarded a value that was already '=1
+    ["''x", "''x"], // nothing formula-like after the quotes, so none of them is ours
+  ])("unguard(%j) is %j", (value, expected) => {
+    expect(unguard(value)).toBe(expected);
+  });
+
+  it("gives back every value toCsv guarded", () => {
+    for (const v of [
+      "-edge-01",
+      "=1+1",
+      "+855",
+      "@sum",
+      "＝x",
+      " =1",
+      "\t=1",
+      "plain",
+      "'already",
+      "'=x",
+      "''=x",
+      "'-1",
+    ]) {
+      const cell = toCsv([{ v }]).split("\r\n")[1] ?? toCsv([{ v }]).split("\n")[1];
+      const read = cell.startsWith('"') ? cell.slice(1, -1).replace(/""/g, '"') : cell;
+      expect(unguard(read), JSON.stringify(v)).toBe(v);
+    }
   });
 });

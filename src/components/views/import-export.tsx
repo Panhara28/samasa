@@ -26,7 +26,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { createCis, sleep, type CiInput } from "@/lib/api";
-import { downloadFile } from "@/lib/export";
+import { downloadFile, unguard } from "@/lib/export";
 import { importSample } from "@/lib/import-sample";
 import { humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -118,7 +118,8 @@ function Importer({ data }: { data: Data }) {
     const existing = new Set(data.cis.map((c) => c.name.toLowerCase()));
     return rows.map((raw, i) => {
       const values = Object.fromEntries(
-        FIELDS.map((f) => [f, map[f] ? (raw[map[f]] ?? "").trim() : ""]),
+        // A value our export guarded with a leading ' comes back as it was.
+        FIELDS.map((f) => [f, map[f] ? unguard((raw[map[f]] ?? "").trim()) : ""]),
       ) as Record<Field, string>;
       const errors: Checked["errors"] = {};
       const type = data.ciTypes.find((t) =>
