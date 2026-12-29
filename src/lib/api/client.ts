@@ -83,6 +83,9 @@ function run(write: Write, db: Database): Database {
   try {
     const changes = write.apply(db);
     // Every write stays inside the tenants of the user who makes it, as a server would check.
+    // Nobody signed in that the data knows: refuse rather than fall back to the first user.
+    if (!db.users.some((u) => u.id === useSession.getState().userId))
+      throw new ApiError("Sign in again to save changes.", 401);
     const { user } = actorIn(db);
     const outside = tenantOutside(user, db, changes);
     if (outside) {

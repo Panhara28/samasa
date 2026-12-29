@@ -158,4 +158,23 @@ describe("tenant scoping", () => {
     await api.usersApi.update("U-03", { team: "Still HQ" }); // inside their tenant: fine
     expect(getDb().users.find((u) => u.id === "U-03")!.team).toBe("Still HQ");
   });
+
+  it("refuses linking a CI to another tenant's CI", async () => {
+    const { addRelationship } = await import("./cis");
+    hqAdmin();
+    const before = getDb();
+    const [a, b] = [of(before.cis, "T-1"), of(before.cis, "T-2")];
+    await expect(addRelationship(a.id, b.id, "depends_on")).rejects.toThrow(
+      "cannot change data of Regional Branches",
+    );
+    expect(getDb()).toEqual(before);
+  });
+
+  it("refuses saves from a user the data doesn't know", async () => {
+    useSession.setState({ userId: "U-GONE" });
+    const inc = getDb().incidents[0];
+    await expect(api.incidentsApi.update(inc.id, { title: "x" })).rejects.toMatchObject({
+      status: 401,
+    });
+  });
 });

@@ -100,4 +100,34 @@ describe("tenantOutside", () => {
       }),
     ).toBe(ALL_TENANTS);
   });
+
+  it("refuses a row that loses its tenant, which would show it in every tenant", () => {
+    const own = db.incidents.find((i) => i.tenantId === "T-1")!;
+    const { tenantId: _gone, ...noTenant } = own;
+    void _gone;
+    expect(
+      tenantOutside(hq, db, {
+        incidents: db.incidents.map((i) => (i.id === own.id ? noTenant : i)),
+      } as never),
+    ).toBe(ALL_TENANTS);
+  });
+
+  it("refuses a row of the user's tenant that points at another tenant's CI", () => {
+    const own = db.incidents.find((i) => i.tenantId === "T-1")!;
+    const linked = (ciIds: string[]) => ({
+      incidents: db.incidents.map((i) => (i.id === own.id ? { ...i, ciIds } : i)),
+    });
+    expect(tenantOutside(hq, db, linked([t1.id, t2.id]))).toBe("T-2");
+    expect(tenantOutside(hq, db, linked([t1.id]))).toBeNull();
+    const rel = {
+      id: "REL-NEW",
+      sourceId: t1.id,
+      targetId: t2.id,
+      type: "depends_on",
+      tenantId: "T-1",
+    };
+    expect(tenantOutside(hq, db, { relationships: [rel, ...db.relationships] } as never)).toBe(
+      "T-2",
+    );
+  });
 });

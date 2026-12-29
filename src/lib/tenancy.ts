@@ -44,13 +44,51 @@ export function defaultTenant(user: Member, selected: string, tenants: Tenant[])
   return visibleTenants(user, tenants)[0]?.id ?? tenants[0]?.id ?? "";
 }
 
-type Row = { id?: string; tenantId?: string; tenantIds?: string[] };
+type Row = {
+  id?: string;
+  tenantId?: string;
+  tenantIds?: string[];
+  ciId?: string;
+  ciIds?: string[];
+  supportingCiIds?: string[];
+  affectedCiIds?: string[];
+  sourceId?: string;
+  targetId?: string;
+};
+
+/** Collections whose rows always belong to one tenant: a row without one would show in every tenant. */
+const TENANT_ROWS: ReadonlySet<CollectionKey> = new Set<CollectionKey>([
+  "cis",
+  "relationships",
+  "audit",
+  "incidents",
+  "changes",
+  "problems",
+  "services",
+  "scans",
+  "conflicts",
+  "licenses",
+  "baselines",
+  "drift",
+]);
+
+/** The CIs a row points at. */
+const ciRefs = (row: Row): string[] =>
+  [
+    row.ciId,
+    row.sourceId,
+    row.targetId,
+    ...(row.ciIds ?? []),
+    ...(row.supportingCiIds ?? []),
+    ...(row.affectedCiIds ?? []),
+  ].filter((x): x is string => typeof x === "string");
 
 /** The tenants one row belongs to: a tenant row is its own; a user row covers the tenants it grants. */
 function tenantsOfRow(key: CollectionKey, row: Row): string[] | "every" | "none" {
   if (key === "tenants") return row.id ? [row.id] : "none";
   if (key === "users") return row.tenantIds?.length ? row.tenantIds : "every";
-  return row.tenantId === undefined ? "none" : [row.tenantId];
+  if (row.tenantId === undefined) return TENANT_ROWS.has(key) ? "every" : "none";
+  return [row.tenantId];
 }
 
 /**
@@ -71,6 +109,16 @@ export function tenantOutside(
     if (ts === "every") return ALL_TENANTS;
     return ts.find((t) => !mine.has(t)) ?? null;
   };
+  // A row the write adds or changes may only point at CIs of the user's tenants.
+  const ciTenant = new Map<string, string>();
+  for (const c of [...before.cis, ...(changes.cis ?? [])]) ciTenant.set(c.id, c.tenantId);
+  const pointsOutside = (row: Row): string | null => {
+    for (const id of ciRefs(row)) {
+      const t = ciTenant.get(id);
+      if (t !== undefined && !mine.has(t)) return t;
+    }
+    return null;
+  };
   for (const key of Object.keys(changes) as CollectionKey[]) {
     const next = changes[key] as Row[] | undefined;
     const prev = before[key] as Row[];
@@ -85,7 +133,7 @@ export function tenantOutside(
         kept.add(was);
         continue;
       }
-      const hit = outside(key, row) ?? (was ? outside(key, was) : null);
+      const hit = outside(key, row) ?? (was ? outside(key, was) : null) ?? pointsOutside(row);
       if (hit) return hit;
       if (was) kept.add(was);
     }
