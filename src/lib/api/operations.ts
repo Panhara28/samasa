@@ -13,7 +13,7 @@ import type {
   ReconciliationConflict,
   ScanRun,
 } from "@/types";
-import { updateCi } from "./cis";
+import { auditRow, updateCi } from "./cis";
 import { actorIn, ApiError, getDb, mutate, newId, nowIso, resource } from "./client";
 
 export const ciTypesApi = resource("ciTypes");
@@ -179,7 +179,10 @@ export function deleteCiType(id: string): Promise<void> {
   });
 }
 
-/** Save a business service and keep its CI's depends_on links in step with its supporting CIs. */
+/**
+ * Save a business service and keep its CI's depends_on links in step with its supporting CIs. Each
+ * link added or removed is recorded in the audit trail on the service's CI.
+ */
 export function saveService(s: BusinessService): Promise<void> {
   return mutate((db) => {
     const isNew = !db.services.some((x) => x.id === s.id);
@@ -198,14 +201,20 @@ export function saveService(s: BusinessService): Promise<void> {
         type: "depends_on" as const,
         tenantId: s.tenantId,
       }));
+    const removed = have.filter((r) => !s.supportingCiIds.includes(r.targetId));
+    // Record link changes on the service's CI, as a manual relationship change is recorded.
+    const source = db.cis.find((c) => c.id === s.ciId);
+    const name = (id: string) => db.cis.find((c) => c.id === id)?.name ?? id;
+    const audit = source
+      ? [
+          ...extra.map((r) => auditRow(source, "relate", r.type, null, name(r.targetId))),
+          ...removed.map((r) => auditRow(source, "relate", r.type, name(r.targetId), null)),
+        ]
+      : [];
     return {
       services: isNew ? [...db.services, s] : db.services.map((x) => (x.id === s.id ? s : x)),
-      relationships: [
-        ...db.relationships.filter(
-          (r) => !(have.includes(r) && !s.supportingCiIds.includes(r.targetId)),
-        ),
-        ...extra,
-      ],
+      relationships: [...db.relationships.filter((r) => !removed.includes(r)), ...extra],
+      ...(audit.length ? { audit: [...audit, ...db.audit] } : {}),
     };
   });
 }
