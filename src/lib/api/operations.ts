@@ -2,6 +2,7 @@ import { completeness } from "@/lib/domain";
 import { canManageCiTypes, canOnCi, hasCapability, type Actor } from "@/lib/rbac";
 import type {
   BusinessService,
+  Capability,
   CI,
   CIType,
   ChangeState,
@@ -14,34 +15,63 @@ import type {
   ScanRun,
 } from "@/types";
 import { auditRow, updateCi } from "./cis";
-import { actorIn, ApiError, getDb, mutate, newId, nowIso, resource } from "./client";
+import {
+  actorIn,
+  ApiError,
+  getDb,
+  mutate,
+  newId,
+  nowIso,
+  resource,
+  type WriteRule,
+} from "./client";
 
-export const ciTypesApi = resource("ciTypes");
-export const incidentsApi = resource("incidents");
-export const problemsApi = resource("problems");
-export const changesApi = resource("changes");
-export const servicesApi = resource("services");
-export const scansApi = resource("scans");
-export const precedenceApi = resource("precedence");
-export const licensesApi = resource("licenses");
-export const baselinesApi = resource("baselines");
-export const vulnerabilitiesApi = resource("vulnerabilities");
-export const integrationsApi = resource("integrations");
-export const apiKeysApi = resource("apiKeys");
-export const notificationsApi = resource("notifications");
-export const workflowsApi = resource("workflows");
-export const approvalsApi = resource("approvals");
-export const backupsApi = resource("backups");
-export const tenantsApi = resource("tenants");
-export const credentialsApi = resource("credentials");
-export const haNodesApi = resource("haNodes");
-export const usersApi = resource("users");
-export const rolesApi = resource("roles");
-export const objectivesApi = resource("objectives");
-export const auditSlotsApi = resource("auditSlots");
-export const trainingApi = resource("training");
-export const policiesApi = resource("policies");
-export const savedViewsApi = resource("savedViews");
+// Each rule matches what the page already enforces: a role that never sees an action can't make it
+// through the api either. Collections without a rule are read-only here or open to everyone.
+const cap = (c: Capability, what: string): WriteRule => ({
+  allow: (a) => hasCapability(a, c),
+  what,
+});
+const ADMIN = (what: string) => cap("admin", what);
+
+// The app writes these through saveCiType, deleteCiType and saveService; same rules here.
+export const ciTypesApi = resource("ciTypes", { allow: canManageCiTypes, what: "CI types" });
+export const incidentsApi = resource("incidents", cap("tickets", "incidents"));
+export const problemsApi = resource("problems", cap("tickets", "problems"));
+export const changesApi = resource("changes", cap("tickets", "changes"));
+export const servicesApi = resource("services", {
+  // Like the page: create needs create, removing needs delete, any other change needs edit.
+  allow: (a, kind) =>
+    canOnCi(a, kind === "create" ? "create" : kind === "remove" ? "delete" : "edit", "service"),
+  what: "business services",
+});
+export const scansApi = resource("scans", cap("discovery", "discovery scans"));
+export const precedenceApi = resource("precedence", cap("discovery", "source precedence"));
+export const licensesApi = resource("licenses", {
+  allow: (a) => canOnCi(a, "edit", "license-ci"),
+  what: "licenses",
+});
+export const baselinesApi = resource("baselines", cap("approve", "baselines"));
+export const vulnerabilitiesApi = resource("vulnerabilities", cap("approve", "vulnerabilities"));
+export const integrationsApi = resource("integrations", ADMIN("integrations"));
+export const apiKeysApi = resource("apiKeys", ADMIN("API keys"));
+export const notificationsApi = resource("notifications"); // one shared inbox
+export const workflowsApi = resource("workflows", {
+  allow: (a) => hasCapability(a, "admin") || hasCapability(a, "approve"),
+  what: "workflows",
+});
+export const approvalsApi = resource("approvals", cap("approve", "approvals"));
+export const backupsApi = resource("backups", ADMIN("backups"));
+export const tenantsApi = resource("tenants", ADMIN("tenants"));
+export const credentialsApi = resource("credentials", ADMIN("credentials"));
+export const haNodesApi = resource("haNodes", ADMIN("cluster nodes"));
+export const usersApi = resource("users", ADMIN("users"));
+export const rolesApi = resource("roles", ADMIN("roles"));
+export const objectivesApi = resource("objectives", cap("governance", "objectives"));
+export const auditSlotsApi = resource("auditSlots", cap("governance", "audit slots"));
+export const trainingApi = resource("training", cap("governance", "training"));
+export const policiesApi = resource("policies", cap("governance", "policies"));
+export const savedViewsApi = resource("savedViews"); // anyone may save a view
 
 /**
  * Refuse a write the actor's role may not make, as the server would. The pages hide these actions
