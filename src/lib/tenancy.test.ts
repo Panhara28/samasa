@@ -166,6 +166,29 @@ describe("tenantOutside", () => {
       ).toBe(SHARED_DATA);
     });
 
+    it("refuses reordering or duplicating shared rows", () => {
+      const [first, second, ...rest] = db.precedence;
+      expect(tenantOutside(hq, db, { precedence: [second, first, ...rest] })).toBe(SHARED_DATA);
+      expect(tenantOutside(hq, db, { roles: [...db.roles, db.roles[0]] })).toBe(SHARED_DATA);
+    });
+
+    it("refuses odd CI lists, and any change to other tenants' CIs on them", () => {
+      expect(tenantOutside(hq, db, vulns([...vuln.affectedCiIds, t1.id, t1.id]))).toBe(SHARED_DATA);
+      expect(tenantOutside(hq, db, vulns(null as never))).toBe(SHARED_DATA);
+      const two = db.cis
+        .filter((c) => c.tenantId === "T-2")
+        .slice(0, 2)
+        .map((c) => c.id);
+      const base = { ...db, vulnerabilities: vulns(two).vulnerabilities };
+      expect(
+        tenantOutside(hq, base, {
+          vulnerabilities: base.vulnerabilities.map((v) =>
+            v.id === vuln.id ? { ...v, affectedCiIds: [...two].reverse() } : v,
+          ),
+        }),
+      ).toBe(SHARED_DATA);
+    });
+
     it("leaves the shared inbox and saved views open", () => {
       const notifications = db.notifications.map((n) => ({ ...n, read: true }));
       expect(tenantOutside(hq, db, { notifications })).toBeNull();

@@ -156,10 +156,14 @@ export function tenantOutside(
     for (const k of keys) {
       if (JSON.stringify(was[k]) === JSON.stringify(row[k])) continue;
       if (!(CI_LISTS as readonly string[]).includes(k)) return false;
-      const a = new Set((was[k] as string[] | undefined) ?? []);
-      const b = new Set((row[k] as string[] | undefined) ?? []);
-      const moved = [...a].filter((x) => !b.has(x)).concat([...b].filter((x) => !a.has(x)));
-      if (moved.some((id) => !mine.has(ciTenant.get(id) ?? ""))) return false;
+      const a: unknown = was[k];
+      const b: unknown = row[k];
+      const list = (v: unknown): v is string[] =>
+        Array.isArray(v) && v.every((x) => typeof x === "string");
+      if (!list(a) || !list(b) || new Set(b).size !== b.length) return false;
+      // Only the user's own CIs may come or go; the others stay exactly as they were, in order.
+      const theirs = (ids: string[]) => ids.filter((id) => !mine.has(ciTenant.get(id) ?? ""));
+      if (JSON.stringify(theirs(a)) !== JSON.stringify(theirs(b))) return false;
     }
     return true;
   };
@@ -168,13 +172,13 @@ export function tenantOutside(
     const prev = before[key] as Row[];
     if (!next || next === prev) continue;
     if (SHARED_COLLECTIONS.has(key)) {
-      const old = new Map(prev.map((row, i) => [row.id ?? i, row]));
-      const ids = new Set(next.map((row, i) => row.id ?? i));
+      // Same rows, same order (precedence is the order): only a row's own CI list may change.
+      if (next.length !== prev.length) return SHARED_DATA;
       for (const [i, row] of next.entries()) {
-        const was = old.get(row.id ?? i);
-        if (was !== row && !(was && onlyOwnCis(was, row))) return SHARED_DATA;
+        const was = prev[i];
+        if (row === was) continue;
+        if (row.id !== was.id || !onlyOwnCis(was, row)) return SHARED_DATA;
       }
-      if (prev.some((row, i) => !ids.has(row.id ?? i))) return SHARED_DATA;
       continue;
     }
     const old = new Map<unknown, Row>();

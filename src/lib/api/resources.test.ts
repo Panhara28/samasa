@@ -198,4 +198,14 @@ describe("tenant scoping", () => {
     expect(getDb().cis.some((c) => c.id === ci.id)).toBe(false);
     expect(getDb().vulnerabilities.some((v) => v.affectedCiIds.includes(ci.id))).toBe(false);
   });
+
+  it("lets only admins sync integrations", async () => {
+    const { syncIntegration } = await import("./integrations");
+    useSession.setState({ userId: "U-02" }); // CMDB Manager: every tenant, but no admin capability
+    const before = getDb();
+    await expect(syncIntegration(before.integrations[0])).rejects.toThrow(
+      "The CMDB Manager role cannot sync integrations.",
+    );
+    expect(getDb()).toEqual(before);
+  });
 });
