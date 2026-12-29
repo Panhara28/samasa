@@ -69,13 +69,13 @@ function Flow({ steps }: { steps: WorkflowStep[] }) {
 }
 function Workflows({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const url = useUrlState();
-  const { can, user } = usePermissions();
+  const { can } = usePermissions();
   const admin = can("admin") || can("approve");
   const [draft, setDraft] = useState<{ name: string; steps: WorkflowStep[] } | null>(null);
   const pending = data.approvals.filter((a) => a.status === "Pending");
   const run = (w: Workflow) =>
     void runAction(
-      () => runWorkflow(w, user.id),
+      () => runWorkflow(w),
       "Test run finished",
       w.steps.some((s) => s.kind === "approve")
         ? "An approval is waiting in the inbox."

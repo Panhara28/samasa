@@ -48,12 +48,13 @@ import {
   nowIso,
   sleep,
   swapHaRoles,
+  takeHaNodeOffline,
   tenantsApi,
 } from "@/lib/api";
 import { daysUntil, fmtAgo, fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/stores/session";
-import type { BackupJob, Credential, Database, HaNode } from "@/types";
+import type { BackupJob, Credential, Database } from "@/types";
 
 /* ── Backup & Restore ── */
 function Backup({ data }: { data: Pick<Database, "backups"> }) {
@@ -606,11 +607,10 @@ function Health({ data }: { data: Pick<Database, "haNodes"> }) {
       setLog((l) => [...l, m]);
       await sleep(ms);
     };
-    const patch = (id: string, p: Partial<HaNode>) => haNodesApi.update(id, p);
     const ok = await runAction(
       async () => {
         await say(`${primary.name} stopped answering health checks`);
-        await patch(primary.id, { status: "Offline", cpu: 0, memory: 0 });
+        await takeHaNodeOffline(primary.id);
         await say("Witness confirms quorum, 2 of 3 nodes");
         await swapHaRoles(primary.id, standby.id);
         await say(`${standby.name} is now primary`);

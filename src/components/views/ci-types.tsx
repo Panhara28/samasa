@@ -14,6 +14,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { deleteCiType, newId, saveCiType } from "@/lib/api";
+import { canManageCiTypes } from "@/lib/rbac";
 import { humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AttributeDef, CIType, Database } from "@/types";
@@ -324,9 +325,9 @@ function OptionsInput({ value, onChange }: { value: string[]; onChange: (v: stri
 
 function Types({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const url = useUrlState();
-  const { role } = usePermissions();
+  const permissions = usePermissions();
   const [blank, setBlank] = useState<CIType | null>(null);
-  const readOnly = !["admin", "manager"].includes(role.id);
+  const readOnly = !canManageCiTypes(permissions);
   const selected = blank ?? data.ciTypes.find((t) => t.id === url.get("type")) ?? data.ciTypes[0];
   const count = (id: string) => data.cis.filter((c) => c.typeId === id).length;
   return (
