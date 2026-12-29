@@ -139,6 +139,27 @@ describe("saveService", () => {
     expect(getDb().audit).toEqual(audit);
   });
 
+  it("keeps the service's CI and tenant on an edit, whatever the caller passes", async () => {
+    const db0 = getDb();
+    const s = db0.services.find((x) => x.supportingCiIds.length > 0)!;
+    const other =
+      db0.cis.find((c) => c.id !== s.ciId && c.tenantId !== s.tenantId) ??
+      db0.cis.find((c) => c.id !== s.ciId)!;
+    const linksOf = (ciId: string) => getDb().relationships.filter((r) => r.sourceId === ciId);
+    const otherLinks = linksOf(other.id);
+
+    await saveService({ ...s, name: "Moved?", ciId: other.id, tenantId: other.tenantId });
+    const saved = getDb().services.find((x) => x.id === s.id)!;
+    expect(saved).toMatchObject({ name: "Moved?", ciId: s.ciId, tenantId: s.tenantId });
+    expect(linksOf(other.id)).toEqual(otherLinks); // nothing added to the other CI
+    expect(
+      linksOf(s.ciId)
+        .filter((r) => r.type === "depends_on")
+        .map((r) => r.targetId)
+        .sort(),
+    ).toEqual([...s.supportingCiIds].sort());
+  });
+
   it("adds a service that is new", async () => {
     const s = { ...getDb().services[0], id: "SVC-NEW", supportingCiIds: [] };
     await saveService(s);
