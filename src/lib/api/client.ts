@@ -258,6 +258,17 @@ export type WriteKind = "create" | "update" | "remove" | "replaceAll";
 export interface WriteRule {
   allow: (actor: Actor, kind: WriteKind) => boolean;
   what: string;
+  /**
+   * Optional check on each row the write adds, changes or removes, given the row before and after
+   * (one of them missing for an add or a remove). Refused with `rowRefusal`.
+   */
+  allowRow?: (
+    actor: Actor,
+    db: Database,
+    before: Row | undefined,
+    after: Row | undefined,
+  ) => boolean;
+  rowRefusal?: string;
 }
 
 /**
@@ -270,12 +281,29 @@ export function resource<K extends CollectionKey>(key: K, rule?: WriteRule) {
   const patch = (list: T[]) => ({ [key]: list }) as unknown as Partial<Database>;
   const write = (kind: WriteKind, change: (db: Database) => T[]) =>
     mutate((db) => {
+      const next = change(db);
       if (rule) {
         const actor = actorIn(db);
         if (!rule.allow(actor, kind))
           throw new ApiError(`The ${actor.role.name} role cannot change ${rule.what}.`, 403);
+        const { allowRow } = rule;
+        if (allowRow) {
+          const old = new Map(rows(db).map((x) => [x.id, x]));
+          const now = new Map(next.map((x) => [x.id, x]));
+          const ids = new Set([...old.keys(), ...now.keys()]);
+          for (const id of ids) {
+            const before = old.get(id);
+            const after = now.get(id);
+            if (before === after) continue;
+            if (!allowRow(actor, db, before, after))
+              throw new ApiError(
+                rule.rowRefusal ?? `The ${actor.role.name} role cannot change that.`,
+                403,
+              );
+          }
+        }
       }
-      return patch(change(db));
+      return patch(next);
     });
   return {
     load: () => loadCollection(key),

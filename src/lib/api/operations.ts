@@ -1,6 +1,6 @@
 import { canUseTenant } from "@/lib/tenancy";
 import { completeness } from "@/lib/domain";
-import { canManageCiTypes, canOnCi, hasCapability, type Actor } from "@/lib/rbac";
+import { canManageCiTypes, canOnCi, hasCapability, type Actor, canOnLicense } from "@/lib/rbac";
 import type {
   BusinessService,
   Capability,
@@ -14,6 +14,7 @@ import type {
   Workflow,
   ReconciliationConflict,
   ScanRun,
+  License,
 } from "@/types";
 import { auditRow, updateCi } from "./cis";
 import {
@@ -51,6 +52,10 @@ export const precedenceApi = resource("precedence", cap("discovery", "source pre
 export const licensesApi = resource("licenses", {
   allow: (a) => canOnCi(a, "edit", "license-ci"),
   what: "licenses",
+  // Like CIs: a role limited to its own CIs only touches licenses of its own CIs, before and after.
+  allowRow: (a, db, before, after) =>
+    [before, after].every((r) => !r || canOnLicense(a, "edit", r as License, db.cis)),
+  rowRefusal: "You can only change licenses that cover CIs you own, and only those CIs.",
 });
 export const baselinesApi = resource("baselines", cap("approve", "baselines"));
 export const vulnerabilitiesApi = resource("vulnerabilities", cap("approve", "vulnerabilities"));

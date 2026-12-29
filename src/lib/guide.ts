@@ -1088,7 +1088,7 @@ export const GUIDES: Guide[] = [
       ),
       s(
         "Edit or renew",
-        "Select a row to change it. To renew, set the new expiry date and save.",
+        "Select a row to change it. To renew, set the new expiry date and save. If your role only manages its own CIs, you can change only agreements that cover CIs you own.",
         ROW,
       ),
       s(

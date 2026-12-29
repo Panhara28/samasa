@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
-import { canOnCi, type Actor } from "./rbac";
+import { canOnCi, canOnLicense, type Actor } from "./rbac";
 
 const db = createSeed(new Date("2026-01-01T00:00:00Z"));
 const role = (id: string) => db.roles.find((r) => r.id === id)!;
@@ -27,5 +27,32 @@ describe("canOnCi", () => {
     const readonly: Actor = { user, role: role("readonly") };
     expect(canOnCi(readonly, "edit", typeId)).toBe(false);
     expect(canOnCi(readonly, "create", typeId)).toBe(false);
+  });
+});
+
+describe("canOnLicense", () => {
+  const owner: Actor = { user, role: role("owner") };
+  const manager: Actor = { user, role: role("manager") };
+  const cis = [
+    { id: "A", ownerId: user.id },
+    { id: "B", ownerId: user.id },
+    { id: "C", ownerId: "someone-else" },
+  ];
+
+  it("lets a role limited to its own CIs touch a license only of its own CIs", () => {
+    expect(canOnLicense(owner, "edit", { ciIds: ["A", "B"] }, cis)).toBe(true);
+    expect(canOnLicense(owner, "edit", { ciIds: ["A", "C"] }, cis)).toBe(false);
+    expect(canOnLicense(owner, "edit", { ciIds: [] }, cis)).toBe(false);
+    expect(canOnLicense(owner, "edit", { ciIds: ["gone"] }, cis)).toBe(false);
+    expect(canOnLicense(owner, "view", { ciIds: ["C"] }, cis)).toBe(true);
+  });
+
+  it("leaves other roles to their license permission", () => {
+    expect(canOnLicense(manager, "edit", { ciIds: ["C"] }, cis)).toBe(
+      canOnCi(manager, "edit", "license-ci"),
+    );
+    expect(canOnLicense(manager, "edit", { ciIds: [] }, cis)).toBe(
+      canOnCi(manager, "edit", "license-ci"),
+    );
   });
 });

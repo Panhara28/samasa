@@ -32,7 +32,7 @@ const guarded: [CollectionKey, Writable, string, string, string][] = [
   ["changes", api.changesApi, "U-04", "U-05", "Auditor"],
   ["scans", api.scansApi, "U-02", "U-03", "CI Owner"],
   ["precedence", api.precedenceApi, "U-02", "U-03", "CI Owner"],
-  ["licenses", api.licensesApi, "U-03", "U-04", "Helpdesk"],
+  ["licenses", api.licensesApi, "U-02", "U-04", "Helpdesk"],
   ["baselines", api.baselinesApi, "U-02", "U-03", "CI Owner"],
   ["vulnerabilities", api.vulnerabilitiesApi, "U-02", "U-04", "Helpdesk"],
   ["integrations", api.integrationsApi, "U-01", "U-02", "CMDB Manager"],
@@ -230,5 +230,61 @@ describe("people exports can name", () => {
     expect(getDb().users).toEqual(before);
     await api.usersApi.create({ ...bad, name: "Plain Name" });
     expect(getDb().users.some((u) => u.id === "U-NEW")).toBe(true);
+  });
+});
+
+describe("licenses follow CI ownership", () => {
+  // U-03 is CI Owner, a role limited to its own CIs.
+  const mine = () => getDb().cis.filter((c) => c.ownerId === "U-03" && c.tenantId === "T-1");
+  const notMine = () => getDb().cis.find((c) => c.ownerId !== "U-03" && c.tenantId === "T-1")!;
+  const license = (ciIds: string[]) => ({
+    ...getDb().licenses[0],
+    id: "LIC-NEW",
+    ciIds,
+    tenantId: "T-1",
+  });
+
+  beforeEach(() => useSession.setState({ userId: "U-03" }));
+
+  it("lets CI Owner add, change and delete a license of its own CIs", async () => {
+    const [a, b] = mine();
+    await api.licensesApi.create(license([a.id]));
+    await api.licensesApi.update("LIC-NEW", { ciIds: [a.id, b.id], seatsUsed: 3 });
+    expect(getDb().licenses.find((l) => l.id === "LIC-NEW")).toMatchObject({ seatsUsed: 3 });
+    await api.licensesApi.remove("LIC-NEW");
+    expect(getDb().licenses.some((l) => l.id === "LIC-NEW")).toBe(false);
+  });
+
+  it("refuses a license that covers someone else's CI, or no CI, and saves nothing", async () => {
+    const before = getDb().licenses;
+    await expect(api.licensesApi.create(license([mine()[0].id, notMine().id]))).rejects.toThrow(
+      /CIs you own/,
+    );
+    await expect(api.licensesApi.create(license([]))).rejects.toThrow(/CIs you own/);
+    expect(getDb().licenses).toEqual(before);
+  });
+
+  it("refuses changing or deleting a license of others' CIs, or handing one over", async () => {
+    useSession.setState({ userId: "U-02" });
+    await api.licensesApi.create(license([notMine().id]));
+    useSession.setState({ userId: "U-03" });
+    await expect(api.licensesApi.update("LIC-NEW", { seatsUsed: 9 })).rejects.toThrow(
+      /CIs you own/,
+    );
+    await expect(api.licensesApi.remove("LIC-NEW")).rejects.toThrow(/CIs you own/);
+    // Its own license can't be pointed at someone else's CI either.
+    useSession.setState({ userId: "U-02" });
+    await api.licensesApi.update("LIC-NEW", { ciIds: [mine()[0].id] });
+    useSession.setState({ userId: "U-03" });
+    await expect(api.licensesApi.update("LIC-NEW", { ciIds: [notMine().id] })).rejects.toThrow(
+      /CIs you own/,
+    );
+    expect(getDb().licenses.find((l) => l.id === "LIC-NEW")!.ciIds).toEqual([mine()[0].id]);
+  });
+
+  it("leaves roles not limited to their own CIs as they were", async () => {
+    useSession.setState({ userId: "U-02" });
+    await api.licensesApi.create(license([]));
+    expect(getDb().licenses.some((l) => l.id === "LIC-NEW")).toBe(true);
   });
 });
