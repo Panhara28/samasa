@@ -1,6 +1,7 @@
 import { useDb, useLoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
-import type { CollectionKey, Database } from "@/types";
+import type { AuditEvent, AuditSubject, CollectionKey, Database } from "@/types";
+import { rowEvents } from "@/lib/audit";
 import type { Actor } from "@/lib/rbac";
 import { ALL_TENANTS, personOutside, SHARED_DATA, tenantOutside } from "@/lib/tenancy";
 import { addsFormulaOnlyPerson } from "@/lib/validation";
@@ -274,30 +275,35 @@ export interface WriteRule {
 /**
  * Typed load and write for one collection that needs no extra business rules. With a rule, every write checks it first, inside the write, so a
  * replay after a failed write checks again; a refused write changes nothing and rejects with 403.
+ * With a `subject`, every row the write adds, changes or removes is recorded in the audit trail.
  */
-export function resource<K extends CollectionKey>(key: K, rule?: WriteRule) {
+export function resource<K extends CollectionKey>(
+  key: K,
+  rule?: WriteRule,
+  subject?: AuditSubject,
+) {
   type T = Database[K][number] & Row;
   const rows = (db: Database) => db[key] as unknown as T[];
   const patch = (list: T[]) => ({ [key]: list }) as unknown as Partial<Database>;
   const write = (kind: WriteKind, change: (db: Database) => T[]) =>
     mutate((db) => {
       const next = change(db);
+      // Compare rows themselves, not ids, so a row that reuses another's id is still seen.
+      const old = rows(db);
+      const kept = new Set<T>(next);
+      const was = new Set<T>(old);
+      const touched: [T | undefined, T | undefined][] = [
+        ...next
+          .filter((x) => !was.has(x))
+          .map((x): [T | undefined, T] => [old.find((o) => o.id === x.id), x]),
+        ...old.filter((x) => !kept.has(x)).map((x): [T, T | undefined] => [x, undefined]),
+      ];
       if (rule) {
         const actor = actorIn(db);
         if (!rule.allow(actor, kind))
           throw new ApiError(`The ${actor.role.name} role cannot change ${rule.what}.`, 403);
         const { allowRow } = rule;
         if (allowRow) {
-          // Compare rows themselves, not ids, so a row that reuses another's id is still checked.
-          const old = rows(db);
-          const kept = new Set<T>(next);
-          const was = new Set<T>(old);
-          const touched: [T | undefined, T | undefined][] = [
-            ...next
-              .filter((x) => !was.has(x))
-              .map((x): [T | undefined, T] => [old.find((o) => o.id === x.id), x]),
-            ...old.filter((x) => !kept.has(x)).map((x): [T, T | undefined] => [x, undefined]),
-          ];
           for (const [before, after] of touched)
             if (!allowRow(actor, db, before, after))
               throw new ApiError(
@@ -306,7 +312,20 @@ export function resource<K extends CollectionKey>(key: K, rule?: WriteRule) {
               );
         }
       }
-      return patch(next);
+      if (!subject) return patch(next);
+      const userId = actorIn(db).user.id;
+      // A row replaced by a new copy is an update, already paired above, not a delete.
+      const ids = new Set(next.map((x) => x.id));
+      const changed = touched.filter(([before, after]) => after || !ids.has(before!.id));
+      const events: AuditEvent[] = changed.flatMap(([before, after]) =>
+        rowEvents(subject, before, after).map((e) => ({
+          ...e,
+          id: newId("AUD"),
+          userId,
+          timestamp: nowIso(),
+        })),
+      );
+      return events.length ? { ...patch(next), audit: [...events, ...db.audit] } : patch(next);
     });
   return {
     load: () => loadCollection(key),
