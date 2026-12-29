@@ -258,6 +258,17 @@ export type WriteKind = "create" | "update" | "remove" | "replaceAll";
 export interface WriteRule {
   allow: (actor: Actor, kind: WriteKind) => boolean;
   what: string;
+  /**
+   * Optional check on each row the write adds, changes or removes, given the row before and after
+   * (one of them missing for an add or a remove). Refused with `rowRefusal`.
+   */
+  allowRow?: (
+    actor: Actor,
+    db: Database,
+    before: Row | undefined,
+    after: Row | undefined,
+  ) => boolean;
+  rowRefusal?: string;
 }
 
 /**
@@ -270,12 +281,32 @@ export function resource<K extends CollectionKey>(key: K, rule?: WriteRule) {
   const patch = (list: T[]) => ({ [key]: list }) as unknown as Partial<Database>;
   const write = (kind: WriteKind, change: (db: Database) => T[]) =>
     mutate((db) => {
+      const next = change(db);
       if (rule) {
         const actor = actorIn(db);
         if (!rule.allow(actor, kind))
           throw new ApiError(`The ${actor.role.name} role cannot change ${rule.what}.`, 403);
+        const { allowRow } = rule;
+        if (allowRow) {
+          // Compare rows themselves, not ids, so a row that reuses another's id is still checked.
+          const old = rows(db);
+          const kept = new Set<T>(next);
+          const was = new Set<T>(old);
+          const touched: [T | undefined, T | undefined][] = [
+            ...next
+              .filter((x) => !was.has(x))
+              .map((x): [T | undefined, T] => [old.find((o) => o.id === x.id), x]),
+            ...old.filter((x) => !kept.has(x)).map((x): [T, T | undefined] => [x, undefined]),
+          ];
+          for (const [before, after] of touched)
+            if (!allowRow(actor, db, before, after))
+              throw new ApiError(
+                rule.rowRefusal ?? `The ${actor.role.name} role cannot change that.`,
+                403,
+              );
+        }
       }
-      return patch(change(db));
+      return patch(next);
     });
   return {
     load: () => loadCollection(key),

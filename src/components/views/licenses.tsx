@@ -29,13 +29,23 @@ import { Input } from "@/components/ui/input";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
+import { canOnLicense } from "@/lib/rbac";
 import { licensesApi, newId } from "@/lib/api";
 import { daysUntil, fmtDate, fmtUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Database, License } from "@/types";
 
-function LicenseForm({ row, onClose }: { row?: License; onClose: () => void }) {
+function LicenseForm({
+  row,
+  cis,
+  onClose,
+}: {
+  row?: License;
+  cis: Database["cis"];
+  onClose: () => void;
+}) {
   const { forNew: forNewTenant } = useTenant();
+  const { user, role } = usePermissions();
   const [f, setF] = useState({
     name: row?.name ?? "",
     vendor: row?.vendor ?? "",
@@ -47,8 +57,14 @@ function LicenseForm({ row, onClose }: { row?: License; onClose: () => void }) {
     ciIds: row?.ciIds ?? [],
   });
   const nums = [f.seatsTotal, f.seatsUsed, f.costPerYear].map(Number);
+  // A role limited to its own CIs may only save a license that covers CIs it owns, and only those.
+  const covers = canOnLicense({ user, role }, "edit", { ciIds: f.ciIds }, cis);
   const ok =
-    f.name.trim() && f.vendor.trim() && f.expiry && nums.every((n) => Number.isFinite(n) && n >= 0);
+    f.name.trim() &&
+    f.vendor.trim() &&
+    f.expiry &&
+    nums.every((n) => Number.isFinite(n) && n >= 0) &&
+    covers;
   const save = () => {
     const v: License = {
       id: row?.id ?? newId("LIC"),
@@ -116,7 +132,13 @@ function LicenseForm({ row, onClose }: { row?: License; onClose: () => void }) {
           {text("seatsTotal", "Seats or units owned")}
           {text("seatsUsed", "Seats or units used")}
           {text("costPerYear", "Cost per year (USD)")}
-          <FormRow label="Linked CIs" className="sm:col-span-2">
+          <FormRow
+            label="Linked CIs"
+            className="sm:col-span-2"
+            required={role.ownOnly}
+            // Empty is marked required; once CIs are picked, say what's wrong with them.
+            error={covers || !f.ciIds.length ? "" : "Pick only CIs you own"}
+          >
             {(id) => (
               <CiPicker
                 id={id}
@@ -152,10 +174,11 @@ function LicenseForm({ row, onClose }: { row?: License; onClose: () => void }) {
     </Dialog>
   );
 }
-function Licenses({ data }: { data: Pick<Database, "licenses"> }) {
+function Licenses({ data }: { data: Pick<Database, "licenses" | "cis"> }) {
   const url = useUrlState();
-  const { canType } = usePermissions();
+  const { canType, user, role } = usePermissions();
   const edit = canType("edit", "license-ci");
+  const mayEdit = (l: License) => canOnLicense({ user, role }, "edit", l, data.cis);
   const [form, setForm] = useState<License | "new" | null>(null);
   const kind = url.get("kind");
   const within = url.get("within");
@@ -291,7 +314,7 @@ function Licenses({ data }: { data: Pick<Database, "licenses"> }) {
         rows={rows}
         columns={columns}
         initialSort={{ id: "expiry", desc: false }}
-        onRowClick={edit ? setForm : undefined}
+        onRowClick={edit ? (l) => mayEdit(l) && setForm(l) : undefined}
         toolbar={
           <>
             <FacetFilter
@@ -316,18 +339,21 @@ function Licenses({ data }: { data: Pick<Database, "licenses"> }) {
         <LicenseForm
           key={form === "new" ? "new" : form.id}
           row={form === "new" ? undefined : form}
+          cis={data.cis}
           onClose={() => setForm(null)}
         />
       )}
       {edit && (
         <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
           <Pencil className="size-3" />
-          Select a row to edit it.
+          {role.ownOnly
+            ? "Select a license that covers only CIs you own to edit it."
+            : "Select a row to edit it."}
         </p>
       )}
     </>
   );
 }
 export const LicensesView = () => (
-  <Resource keys={["licenses"]}>{(data) => <Licenses data={data} />}</Resource>
+  <Resource keys={["licenses", "cis"]}>{(data) => <Licenses data={data} />}</Resource>
 );
