@@ -268,7 +268,9 @@ describe("permission checks", () => {
     description: "",
     attributes: [],
   });
-  const problem = (): Problem => ({ ...getDb().problems[0], id: "PRB-998", incidentIds: [] });
+  // Helpdesk (U-04) works in Head Office (T-1), so these use rows of that tenant.
+  const hq = <T extends { tenantId: string }>(rows: T[]) => rows.find((x) => x.tenantId === "T-1")!;
+  const problem = (): Problem => ({ ...hq(getDb().problems), id: "PRB-998", incidentIds: [] });
   const approver = () => getDb().workflows[0];
   const ha = () => {
     const nodes = getDb().haNodes;
@@ -304,7 +306,7 @@ describe("permission checks", () => {
     ["runWorkflow", () => runWorkflow(approver()), "U-02", "U-03", "CI Owner"],
     [
       "linkIncidentToProblem",
-      () => linkIncidentToProblem(getDb().incidents[0].id, getDb().problems[0].id),
+      () => linkIncidentToProblem(hq(getDb().incidents).id, hq(getDb().problems).id),
       "U-04",
       "U-05",
       "Auditor",

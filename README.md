@@ -31,7 +31,7 @@ Manual setup steps (repository secret, branch protection) are in `docs/follow-up
 - **Guide** has a tutorial for every page. **Take a tour**, beside each page title, shows the same steps on the live screen.
 - **⌘K** searches CIs, pages and actions.
 - **User menu → Switch role** shows role-based access.
-- **Building icon in the header** switches tenant.
+- **Building icon in the header** switches tenant. Each user sees and changes only the tenants set for them on the Users page.
 - **Settings** has Khmer, light mode, simulated errors and Reset demo data.
 
 ## Pages

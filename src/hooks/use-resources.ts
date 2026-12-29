@@ -4,22 +4,19 @@ import { useShallow } from "zustand/react/shallow";
 import { loadCollection } from "@/lib/api";
 import { useDb, useLoadStatus, type LoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
+import { useTenant } from "@/hooks/use-tenant";
 import type { CollectionKey, Database } from "@/types";
 
-/** Keep rows of the active tenant; rows without a tenantId are shared by everyone. */
-function scope<T>(rows: T[], tenantId: string): T[] {
-  if (tenantId === "all") return rows;
-  return rows.filter((row) => {
-    const owner = (row as { tenantId?: string }).tenantId;
-    return owner === undefined || owner === tenantId;
-  });
+/** Keep the rows the user's tenant view shows; rows without a tenantId are shared by everyone. */
+function scope<T>(rows: T[], shows: (tenantId: string | undefined) => boolean): T[] {
+  return rows.filter((row) => shows((row as { tenantId?: string }).tenantId));
 }
 
 export function useResources<K extends CollectionKey>(
   keys: readonly K[],
 ): { status: LoadStatus; data: Pick<Database, K>; retry: () => void } {
   const ready = useSession((s) => s.ready);
-  const tenantId = useSession((s) => s.tenantId);
+  const { shows } = useTenant();
   const raw = useDb(useShallow((s) => keys.map((k) => s.db[k]) as unknown[]));
   const statuses = useLoadStatus(useShallow((s) => keys.map((k) => s.status[k])));
   const missing = keys.filter((_, i) => statuses[i] === undefined).join(",");
@@ -32,9 +29,9 @@ export function useResources<K extends CollectionKey>(
   const data = useMemo(() => {
     const names = keyList.split(",");
     return Object.fromEntries(
-      names.map((k, i) => [k, scope(raw[i] as unknown[], tenantId)]),
+      names.map((k, i) => [k, scope(raw[i] as unknown[], shows)]),
     ) as unknown as Pick<Database, K>;
-  }, [raw, keyList, tenantId]);
+  }, [raw, keyList, shows]);
 
   const status: LoadStatus = statuses.includes("error")
     ? "error"

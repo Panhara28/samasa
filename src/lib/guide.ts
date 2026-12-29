@@ -74,7 +74,7 @@ export const GUIDES: Guide[] = [
       ),
       s(
         "Tenant switcher",
-        "Choose one tenant to see only its data, or All tenants to see everything. The choice applies to every page. On a phone, open the menu and select your name.",
+        "Choose one tenant to see only its data, or All tenants to see everything you may see. The menu lists only the tenants you work in, and you can change data only in those. The choice applies to every page. On a phone, open the menu and select your name.",
         "header button::Tenant",
       ),
       s(
@@ -1409,11 +1409,15 @@ export const GUIDES: Guide[] = [
     terms: [
       ["Role", "A named set of permissions. Change the role and everyone who has it is affected."],
       ["Permission matrix", "The grid of CI types against view, create, edit and delete."],
+      [
+        "Tenants",
+        "Where a user may see and change data. All tenants is for people who work across the whole organisation.",
+      ],
     ],
     steps: [
       s(
         "Review the users",
-        "Change a role from the menu in each row. You cannot change your own, so you cannot lock yourself out.",
+        "Change a role or a user's tenants from the menus in each row. You cannot change your own, so you cannot lock yourself out.",
         TABLE,
       ),
       s(
@@ -1423,7 +1427,7 @@ export const GUIDES: Guide[] = [
       ),
       s(
         "Add a user",
-        "Enter a name and email, then pick a role and team. Start with the lowest role that lets them do the job.",
+        "Enter a name and email, then pick a role, tenants and team. Start with the lowest role and the fewest tenants that let them do the job.",
         button("Add user"),
       ),
       s(

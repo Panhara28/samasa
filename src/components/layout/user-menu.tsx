@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { Settings, UserCog } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -38,8 +39,7 @@ export function UserMenu({
   const { user, role } = usePermissions();
   const roles = useDb((s) => s.db.roles);
   const users = useDb((s) => s.db.users);
-  const tenants = useDb((s) => s.db.tenants);
-  const tenantId = useSession((s) => s.tenantId);
+  const { active: tenantId, options: tenantOptions } = useTenant();
   const set = useSession((s) => s.set);
   const switchRole = (roleId: string) => {
     const next = users.find((u) => u.roleId === roleId && u.active);
@@ -86,13 +86,11 @@ export function UserMenu({
             <DropdownMenuRadioItem closeOnClick value="all">
               {t("All tenants")}
             </DropdownMenuRadioItem>
-            {tenants
-              .filter((x) => x.active)
-              .map((x) => (
-                <DropdownMenuRadioItem closeOnClick key={x.id} value={x.id}>
-                  {x.name}
-                </DropdownMenuRadioItem>
-              ))}
+            {tenantOptions.map((x) => (
+              <DropdownMenuRadioItem closeOnClick key={x.id} value={x.id}>
+                {x.name}
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
         </DropdownMenuGroup>

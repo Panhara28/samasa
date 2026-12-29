@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { LogOut, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -31,11 +32,11 @@ export function AppSidebar() {
   const pathname = usePathname();
   const t = useT();
   const ready = useSession((s) => s.ready);
-  const tenantId = useSession((s) => s.tenantId);
+  const { shows } = useTenant();
   const setUi = useUi((s) => s.set);
   const { setOpenMobile } = useSidebar();
   const { can, user, role } = usePermissions();
-  const mine = (x: { tenantId: string }) => tenantId === "all" || x.tenantId === tenantId;
+  const mine = (x: { tenantId: string }) => shows(x.tenantId);
   const openIncidents = useDb(
     (s) =>
       s.db.incidents.filter((i) => mine(i) && !["Resolved", "Closed"].includes(i.status)).length,

@@ -5,6 +5,7 @@ import { useSession } from "@/stores/session";
 import type { CollectionKey } from "@/types";
 import { getDb } from "./client";
 import * as api from "./operations";
+import { canUseTenant } from "@/lib/tenancy";
 
 // The generic per-collection writes check the same rule the page already enforces.
 // Seed users: U-01 Admin, U-02 CMDB Manager, U-03 CI Owner, U-04 Helpdesk, U-05 Auditor, U-06 Read-only.
@@ -69,7 +70,8 @@ describe("generic writes", () => {
 
   it.each(guarded)("%s still lets a role the page allows write", async (key, store, allowed) => {
     useSession.setState({ userId: allowed });
-    const id = rows(key)[0].id;
+    const user = getDb().users.find((u) => u.id === allowed)!;
+    const id = rows(key).find((r) => canUseTenant(user, (r as { tenantId?: string }).tenantId))!.id;
     await store.remove(id);
     expect(rows(key).some((r) => r.id === id)).toBe(false);
   });
@@ -93,5 +95,67 @@ describe("generic writes", () => {
     const id = rows(key)[0].id;
     await store.remove(id);
     expect(rows(key).some((r) => r.id === id)).toBe(false);
+  });
+});
+
+describe("tenant scoping", () => {
+  // U-04 Helpdesk works in Head Office (T-1); Regional Branches is T-2.
+  const of = <T extends { tenantId: string }>(list: T[], tenantId: string) =>
+    list.find((x) => x.tenantId === tenantId)!;
+  /** Limit the admin to Head Office, so only the tenant decides. */
+  const hqAdmin = () =>
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        users: s.db.users.map((u) => (u.id === "U-01" ? { ...u, tenantIds: ["T-1"] } : u)),
+      },
+    }));
+
+  it("lets a user change rows of their own tenant", async () => {
+    useSession.setState({ userId: "U-04" });
+    const inc = of(getDb().incidents, "T-1");
+    await api.incidentsApi.update(inc.id, { title: "Seen by HQ desk" });
+    expect(getDb().incidents.find((i) => i.id === inc.id)!.title).toBe("Seen by HQ desk");
+  });
+
+  it("refuses changing, adding or removing another tenant's rows, and changes nothing", async () => {
+    useSession.setState({ userId: "U-04" });
+    const before = getDb();
+    const inc = of(before.incidents, "T-2");
+    const refused = { name: "ApiError", status: 403 };
+    await expect(api.incidentsApi.update(inc.id, { title: "x" })).rejects.toMatchObject(refused);
+    await expect(api.incidentsApi.remove(inc.id)).rejects.toThrow(
+      "Vannak Heng cannot change data of Regional Branches.",
+    );
+    await expect(api.incidentsApi.create({ ...inc, id: "INC-NEW" })).rejects.toMatchObject(refused);
+    // Moving a Head Office row into Regional Branches is refused too.
+    const own = of(before.incidents, "T-1");
+    await expect(api.incidentsApi.update(own.id, { tenantId: "T-2" })).rejects.toMatchObject(
+      refused,
+    );
+    expect(getDb()).toEqual(before);
+  });
+
+  it("checks the CI writes too", async () => {
+    const { updateCis } = await import("./cis");
+    hqAdmin();
+    const ci = of(getDb().cis, "T-2");
+    await expect(updateCis([ci.id], { name: "x" })).rejects.toMatchObject({ status: 403 });
+    expect(getDb().cis.find((c) => c.id === ci.id)!.name).toBe(ci.name);
+  });
+
+  it("stops a user limited to some tenants from widening anyone's tenants, their own included", async () => {
+    hqAdmin();
+    await expect(api.usersApi.update("U-01", { tenantIds: [] })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(api.usersApi.update("U-04", { tenantIds: ["T-2"] })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(api.tenantsApi.update("T-2", { name: "x" })).rejects.toMatchObject({
+      status: 403,
+    });
+    await api.usersApi.update("U-03", { team: "Still HQ" }); // inside their tenant: fine
+    expect(getDb().users.find((u) => u.id === "U-03")!.team).toBe("Still HQ");
   });
 });

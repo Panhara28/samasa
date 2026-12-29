@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarIcon, Loader2 } from "lucide-react";
 import { format } from "date-fns";
@@ -25,7 +26,6 @@ import { createCi, updateCi, type CiInput } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useDb } from "@/stores/db";
-import { useSession } from "@/stores/session";
 import { useUi } from "@/stores/ui";
 import {
   CI_STATUSES,
@@ -187,8 +187,8 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
   const router = useRouter();
   const types = useDb((s) => s.db.ciTypes);
   const users = useDb((s) => s.db.users);
-  const tenants = useDb((s) => s.db.tenants);
-  const tenantId = useSession((s) => s.tenantId);
+  const allTenants = useDb((s) => s.db.tenants);
+  const { forNew: forNewTenant, options: tenants } = useTenant();
   const { canType } = usePermissions();
   const allowed = types.filter((x) => (ci ? x.id === ci.typeId : canType("create", x.id)));
   const resolver = useMemo<Resolver<FormValues>>(
@@ -216,7 +216,7 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
       ownerId: ci?.ownerId ?? "",
       location: ci?.location ?? "",
       ipAddress: ci?.ipAddress ?? "",
-      tenantId: ci?.tenantId ?? (tenantId === "all" ? "T-1" : tenantId),
+      tenantId: ci?.tenantId ?? forNewTenant,
       lifecycleStage: ci?.lifecycleStage ?? "Deployed",
       purchaseDate: ci?.purchaseDate?.slice(0, 10) ?? "",
       warrantyExpiry: ci?.warrantyExpiry?.slice(0, 10) ?? "",
@@ -339,7 +339,11 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
           <FormRow label="Tenant">
             {select(
               "tenantId",
-              tenants.map((x) => ({ value: x.id, label: x.name })),
+              // The tenants this user may use, plus the CI's own if it is not one of them.
+              [
+                ...tenants,
+                ...allTenants.filter((x) => x.id === ci?.tenantId && !tenants.includes(x)),
+              ].map((x) => ({ value: x.id, label: x.name })),
             )}
           </FormRow>
           <FormRow label="IP address" error={errors.ipAddress?.message}>

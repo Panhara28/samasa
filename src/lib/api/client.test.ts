@@ -395,13 +395,17 @@ describe("rollback when writes overlap (replay)", () => {
   });
 
   describe("permission checks run again on replay", () => {
-    /** Sign in as someone whose role is `roleId`, and give that role `changes` directly. */
+    /**
+     * Sign in as someone whose role is `roleId`, and give that role `changes` directly. The user may
+     * use every tenant, so only the role decides.
+     */
     function signInAs(roleId: string, changes: (r: Role) => Partial<Role>) {
       const u = getDb().users.find((x) => x.roleId === roleId && x.active)!;
       useSession.setState({ userId: u.id });
       useDb.setState((s) => ({
         db: {
           ...s.db,
+          users: s.db.users.map((x) => (x.id === u.id ? { ...x, tenantIds: [] } : x)),
           roles: s.db.roles.map((r) => (r.id === roleId ? { ...r, ...changes(r) } : r)),
         },
       }));

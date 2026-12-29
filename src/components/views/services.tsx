@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { Pencil, Plus, Workflow } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,7 +33,6 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { createCi, newId, saveService } from "@/lib/api";
 import { walk } from "@/lib/domain";
-import { useSession } from "@/stores/session";
 import { PRIORITIES, type BusinessService, type CI, type Database, type Priority } from "@/types";
 
 const KEYS = ["services", "cis", "ciTypes", "relationships", "users", "incidents"] as const;
@@ -53,7 +53,7 @@ function ServiceForm({
   data: Data;
   onClose: () => void;
 }) {
-  const tenant = useSession((s) => s.tenantId);
+  const { forNew: forNewTenant } = useTenant();
   const [f, setF] = useState({
     name: service?.name ?? "",
     description: service?.description ?? "",
@@ -79,7 +79,7 @@ function ServiceForm({
           await saveService({ ...service, ...common });
           return;
         }
-        const tenantId = tenant === "all" ? "T-1" : tenant;
+        const tenantId = forNewTenant;
         const ci = await createCi({
           name: common.name,
           typeId: "service",

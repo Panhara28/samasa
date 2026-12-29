@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DateField } from "@/components/cmdb/ci-form";
@@ -31,11 +32,10 @@ import { runAction } from "@/lib/actions";
 import { licensesApi, newId } from "@/lib/api";
 import { daysUntil, fmtDate, fmtUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useSession } from "@/stores/session";
 import type { Database, License } from "@/types";
 
 function LicenseForm({ row, onClose }: { row?: License; onClose: () => void }) {
-  const tenant = useSession((s) => s.tenantId);
+  const { forNew: forNewTenant } = useTenant();
   const [f, setF] = useState({
     name: row?.name ?? "",
     vendor: row?.vendor ?? "",
@@ -60,7 +60,7 @@ function LicenseForm({ row, onClose }: { row?: License; onClose: () => void }) {
       costPerYear: nums[2],
       expiry: new Date(f.expiry).toISOString(),
       ciIds: f.ciIds,
-      tenantId: row?.tenantId ?? (tenant === "all" ? "T-1" : tenant),
+      tenantId: row?.tenantId ?? forNewTenant,
     };
     void runAction(
       () => (row ? licensesApi.update(row.id, v) : licensesApi.create(v)),

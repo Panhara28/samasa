@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { createSeed } from "@/lib/mock/seed";
+import {
+  ALL_TENANTS,
+  canUseTenant,
+  defaultTenant,
+  effectiveTenant,
+  inScope,
+  tenantOutside,
+  visibleTenants,
+} from "./tenancy";
+
+const everyTenant = { tenantIds: [] };
+const hq = { tenantIds: ["T-1"] };
+const db = createSeed();
+
+describe("tenant view", () => {
+  it("an empty list means every tenant", () => {
+    expect(canUseTenant(everyTenant, "T-2")).toBe(true);
+    expect(canUseTenant(hq, "T-1")).toBe(true);
+    expect(canUseTenant(hq, "T-2")).toBe(false);
+    expect(canUseTenant(hq, undefined)).toBe(true); // shared rows
+  });
+
+  it("falls back to all of the user's tenants when the header picks one they can't use", () => {
+    expect(effectiveTenant(hq, "T-2")).toBe(ALL_TENANTS);
+    expect(effectiveTenant(hq, "T-1")).toBe("T-1");
+    expect(effectiveTenant(everyTenant, "T-2")).toBe("T-2");
+  });
+
+  it("'All tenants' shows only the user's own tenants", () => {
+    expect(inScope(hq, ALL_TENANTS, "T-2")).toBe(false);
+    expect(inScope(hq, "T-2", "T-2")).toBe(false);
+    expect(inScope(hq, ALL_TENANTS, "T-1")).toBe(true);
+    expect(inScope(everyTenant, ALL_TENANTS, "T-2")).toBe(true);
+    expect(inScope(everyTenant, "T-1", "T-2")).toBe(false);
+  });
+
+  it("offers and defaults to the user's own active tenants", () => {
+    expect(visibleTenants(hq, db.tenants).map((t) => t.id)).toEqual(["T-1"]);
+    expect(visibleTenants(everyTenant, db.tenants).map((t) => t.id)).toEqual(["T-1", "T-2"]);
+    expect(defaultTenant({ tenantIds: ["T-2"] }, ALL_TENANTS, db.tenants)).toBe("T-2");
+    expect(defaultTenant(everyTenant, "T-2", db.tenants)).toBe("T-2");
+    expect(defaultTenant(everyTenant, ALL_TENANTS, db.tenants)).toBe("T-1");
+  });
+});
+
+describe("tenantOutside", () => {
+  const t2 = db.cis.find((c) => c.tenantId === "T-2")!;
+  const t1 = db.cis.find((c) => c.tenantId === "T-1")!;
+  const edit = (id: string, name: string) => ({
+    cis: db.cis.map((c) => (c.id === id ? { ...c, name } : c)),
+  });
+
+  it("allows anything for a user of every tenant", () => {
+    expect(tenantOutside(everyTenant, db, edit(t2.id, "x"))).toBeNull();
+  });
+
+  it("allows changes inside the user's tenants", () => {
+    expect(tenantOutside(hq, db, edit(t1.id, "x"))).toBeNull();
+  });
+
+  it("refuses changing, adding, removing or moving a row of another tenant", () => {
+    expect(tenantOutside(hq, db, edit(t2.id, "x"))).toBe("T-2");
+    expect(
+      tenantOutside(hq, db, { cis: [{ ...t1, id: "CI-NEW", tenantId: "T-2" }, ...db.cis] }),
+    ).toBe("T-2");
+    expect(tenantOutside(hq, db, { cis: db.cis.filter((c) => c.id !== t2.id) })).toBe("T-2");
+    expect(
+      tenantOutside(hq, db, {
+        cis: db.cis.map((c) => (c.id === t1.id ? { ...c, tenantId: "T-2" } : c)),
+      }),
+    ).toBe("T-2");
+    expect(
+      tenantOutside({ tenantIds: ["T-2"] }, db, {
+        cis: db.cis.map((c) => (c.id === t1.id ? { ...c, tenantId: "T-2" } : c)),
+      }),
+    ).toBe("T-1"); // moving a row out of a tenant changes that tenant too
+  });
+
+  it("ignores copies of rows the write leaves alone", () => {
+    expect(tenantOutside(hq, db, { cis: db.cis.map((c) => ({ ...c })) })).toBeNull();
+  });
+
+  it("checks tenant rows by their own id, and users by the tenants they grant", () => {
+    const tenants = db.tenants.map((t) => (t.id === "T-2" ? { ...t, name: "x" } : t));
+    expect(tenantOutside(hq, db, { tenants })).toBe("T-2");
+    const helpdesk = db.users.find((u) => u.id === "U-04")!; // Head Office
+    const give = (tenantIds: string[]) => ({
+      users: db.users.map((u) => (u.id === helpdesk.id ? { ...u, tenantIds } : u)),
+    });
+    expect(tenantOutside(hq, db, give(["T-1"]))).toBeNull();
+    expect(tenantOutside(hq, db, give(["T-2"]))).toBe("T-2");
+    expect(tenantOutside(hq, db, give([]))).toBe(ALL_TENANTS);
+    // A user who works in every tenant can't be changed by someone limited to some.
+    const admin = db.users.find((u) => u.id === "U-01")!;
+    expect(
+      tenantOutside(hq, db, {
+        users: db.users.map((u) => (u.id === admin.id ? { ...u, active: false } : u)),
+      }),
+    ).toBe(ALL_TENANTS);
+  });
+});
