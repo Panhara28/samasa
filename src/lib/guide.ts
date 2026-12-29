@@ -467,7 +467,7 @@ export const GUIDES: Guide[] = [
     href: "/audit",
     group: "Configuration",
     summary:
-      "A permanent record of every change to your CIs, and to CI types, workflows, problems and cluster nodes: who changed what, when, and the value before and after.",
+      "A permanent record of every change to your CIs, plus changes to CI types, workflow test runs, problems raised or linked, and failovers: who changed what, when, and the value before and after.",
     who: "Everyone can view. Nobody can edit it.",
     terms: [["Audit event", "One recorded action. Saving three fields creates three events."]],
     steps: [
