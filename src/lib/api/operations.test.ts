@@ -14,6 +14,7 @@ import {
   saveCiType,
   saveService,
   swapHaRoles,
+  takeHaNodeOffline,
 } from "./operations";
 
 // The writes that pages used to make themselves, now in the api layer.
@@ -105,10 +106,11 @@ describe("saveService", () => {
 });
 
 describe("runWorkflow", () => {
-  it("counts the run and, with an approval step, raises a pending approval", async () => {
+  it("counts the run and, with an approval step, raises a pending approval by whoever ran it", async () => {
+    useSession.setState({ userId: "U-02" });
     const w = getDb().workflows.find((x) => x.steps.some((s) => s.kind === "approve"))!;
     const approvals = getDb().approvals.length;
-    await runWorkflow(w, "U-02");
+    await runWorkflow(w);
     const db = getDb();
     expect(db.workflows.find((x) => x.id === w.id)!.runs).toBe(w.runs + 1);
     expect(db.approvals).toHaveLength(approvals + 1);
@@ -122,7 +124,7 @@ describe("runWorkflow", () => {
   it("raises no approval for a workflow without an approval step", async () => {
     const w = { ...getDb().workflows[0], steps: [] };
     const approvals = getDb().approvals;
-    await runWorkflow(w, "U-02");
+    await runWorkflow(w);
     expect(getDb().approvals).toEqual(approvals);
   });
 });
@@ -156,7 +158,7 @@ describe("problems and incidents", () => {
     const problem: Problem = { ...db0.problems[0], id: "PRB-999", incidentIds };
     await raiseProblem(problem);
     const db = getDb();
-    expect(db.problems[0]).toEqual(problem);
+    expect(db.problems[0]).toEqual({ ...problem, ownerId: "U-01" }); // the signed-in user owns it
     for (const id of incidentIds)
       expect(db.incidents.find((i) => i.id === id)!.problemId).toBe("PRB-999");
     const others = db.incidents.filter((i) => !incidentIds.includes(i.id));
@@ -237,7 +239,7 @@ describe("permission checks", () => {
       "U-03",
       "CI Owner",
     ],
-    ["runWorkflow", () => runWorkflow(approver(), "U-01"), "U-02", "U-03", "CI Owner"],
+    ["runWorkflow", () => runWorkflow(approver()), "U-02", "U-03", "CI Owner"],
     [
       "linkIncidentToProblem",
       () => linkIncidentToProblem(getDb().incidents[0].id, getDb().problems[0].id),
@@ -254,6 +256,20 @@ describe("permission checks", () => {
       "CMDB Manager",
     ],
   ];
+
+  cases.push([
+    "takeHaNodeOffline",
+    () => takeHaNodeOffline(ha()[0]),
+    "U-01",
+    "U-02",
+    "CMDB Manager",
+  ]);
+
+  it("raiseProblem makes whoever raises it the owner, whatever the caller passes", async () => {
+    as("U-04");
+    await raiseProblem({ ...problem(), ownerId: "U-01" });
+    expect(getDb().problems[0]).toMatchObject({ id: "PRB-998", ownerId: "U-04" });
+  });
 
   it.each(cases)(
     "%s refuses a role the page hides it from, and changes nothing",

@@ -211,9 +211,10 @@ export function saveService(s: BusinessService): Promise<void> {
 }
 
 /** A test run of a workflow. One with an approval step also raises a pending approval. */
-export function runWorkflow(w: Workflow, requesterId: string): Promise<void> {
+export function runWorkflow(w: Workflow): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "admin") || hasCapability(a, "approve"), "run workflows");
+    const requesterId = actorIn(db).user.id;
     return {
       workflows: db.workflows.map((x) =>
         x.id === w.id ? { ...x, runs: x.runs + 1, lastRun: nowIso() } : x,
@@ -254,12 +255,12 @@ export function linkIncidentToProblem(incidentId: string, problemId: string): Pr
   });
 }
 
-/** Raise a problem and point the incidents it groups at it. */
+/** Raise a problem, owned by whoever raises it, and point the incidents it groups at it. */
 export function raiseProblem(problem: Problem): Promise<void> {
   return mutate((db) => {
     allow(db, (a) => hasCapability(a, "tickets"), "raise problems");
     return {
-      problems: [problem, ...db.problems],
+      problems: [{ ...problem, ownerId: actorIn(db).user.id }, ...db.problems],
       incidents: db.incidents.map((i) =>
         problem.incidentIds.includes(i.id) ? { ...i, problemId: problem.id } : i,
       ),
@@ -275,6 +276,18 @@ export function markNotificationsRead(id?: string): Promise<void> {
   return mutate((db) => ({
     notifications: db.notifications.map((n) => (!id || n.id === id ? { ...n, read: true } : n)),
   }));
+}
+
+/** First step of a failover drill: the primary stops answering. Admin only, like the rest of it. */
+export function takeHaNodeOffline(id: string): Promise<void> {
+  return mutate((db) => {
+    allow(db, (a) => hasCapability(a, "admin"), "run a failover");
+    return {
+      haNodes: db.haNodes.map((n) =>
+        n.id === id ? { ...n, status: "Offline" as const, cpu: 0, memory: 0 } : n,
+      ),
+    };
+  });
 }
 
 /** Simulated failover: the standby node becomes primary and the old primary becomes standby. */
