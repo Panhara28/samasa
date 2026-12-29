@@ -288,19 +288,22 @@ export function resource<K extends CollectionKey>(key: K, rule?: WriteRule) {
           throw new ApiError(`The ${actor.role.name} role cannot change ${rule.what}.`, 403);
         const { allowRow } = rule;
         if (allowRow) {
-          const old = new Map(rows(db).map((x) => [x.id, x]));
-          const now = new Map(next.map((x) => [x.id, x]));
-          const ids = new Set([...old.keys(), ...now.keys()]);
-          for (const id of ids) {
-            const before = old.get(id);
-            const after = now.get(id);
-            if (before === after) continue;
+          // Compare rows themselves, not ids, so a row that reuses another's id is still checked.
+          const old = rows(db);
+          const kept = new Set<T>(next);
+          const was = new Set<T>(old);
+          const touched: [T | undefined, T | undefined][] = [
+            ...next
+              .filter((x) => !was.has(x))
+              .map((x): [T | undefined, T] => [old.find((o) => o.id === x.id), x]),
+            ...old.filter((x) => !kept.has(x)).map((x): [T, T | undefined] => [x, undefined]),
+          ];
+          for (const [before, after] of touched)
             if (!allowRow(actor, db, before, after))
               throw new ApiError(
                 rule.rowRefusal ?? `The ${actor.role.name} role cannot change that.`,
                 403,
               );
-          }
         }
       }
       return patch(next);

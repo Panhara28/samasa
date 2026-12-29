@@ -136,7 +136,8 @@ function LicenseForm({
             label="Linked CIs"
             className="sm:col-span-2"
             required={role.ownOnly}
-            error={covers ? "" : "Pick at least one CI, and only CIs you own"}
+            // Empty is marked required; once CIs are picked, say what's wrong with them.
+            error={covers || !f.ciIds.length ? "" : "Pick only CIs you own"}
           >
             {(id) => (
               <CiPicker

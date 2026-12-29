@@ -282,6 +282,18 @@ describe("licenses follow CI ownership", () => {
     expect(getDb().licenses.find((l) => l.id === "LIC-NEW")!.ciIds).toEqual([mine()[0].id]);
   });
 
+  it("checks a new row that reuses an existing license's id", async () => {
+    const other = getDb().licenses[0];
+    const before = getDb().licenses;
+    await expect(api.licensesApi.create({ ...other, ciIds: [notMine().id] })).rejects.toThrow(
+      /CIs you own/,
+    );
+    await expect(
+      api.licensesApi.replaceAll([...before, { ...other, ciIds: [notMine().id] }]),
+    ).rejects.toThrow(/CIs you own/);
+    expect(getDb().licenses).toEqual(before);
+  });
+
   it("leaves roles not limited to their own CIs as they were", async () => {
     useSession.setState({ userId: "U-02" });
     await api.licensesApi.create(license([]));
