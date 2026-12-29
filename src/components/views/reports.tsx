@@ -168,7 +168,8 @@ const REPORTS: ReportDef[] = [
           CVSS: v.cvss,
           Severity: cvssLabel(v.cvss),
           Software: `${v.software} ${v.affectedVersion}`,
-          "Affected CIs": v.affectedCiIds.length,
+          // Only CIs of the tenants in view, like the Vulnerabilities page.
+          "Affected CIs": v.affectedCiIds.filter((id) => d.cis.some((c) => c.id === id)).length,
           Status: v.status,
         })),
   },

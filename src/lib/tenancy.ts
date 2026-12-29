@@ -80,7 +80,9 @@ export function visibleTenants(user: Member, tenants: Tenant[]): Tenant[] {
 export function defaultTenant(user: Member, selected: string, tenants: Tenant[]): string {
   const active = effectiveTenant(user, selected);
   if (active !== ALL_TENANTS) return active;
-  return visibleTenants(user, tenants)[0]?.id ?? tenants[0]?.id ?? "";
+  const first = visibleTenants(user, tenants)[0]?.id;
+  // A limited user whose tenants are all paused has nowhere to add rows.
+  return first ?? (userTenants(user) ? "" : (tenants[0]?.id ?? ""));
 }
 
 type Row = {
@@ -126,7 +128,8 @@ const ciRefs = (row: Row): string[] =>
 function tenantsOfRow(key: CollectionKey, row: Row): string[] | "every" | "none" {
   if (key === "tenants") return row.id ? [row.id] : "none";
   if (key === "users") return row.tenantIds?.length ? row.tenantIds : "every";
-  if (row.tenantId === undefined) return TENANT_ROWS.has(key) ? "every" : "none";
+  // An empty tenant is no tenant: on rows that need one, it would be outside everyone's tenants.
+  if (!row.tenantId) return TENANT_ROWS.has(key) ? "every" : "none";
   return [row.tenantId];
 }
 
@@ -248,6 +251,18 @@ export function personOutside(before: Database, changes: Partial<Database>): boo
         if (typeof id !== "string" || (was && id === was[field])) continue;
         const person = people.get(id);
         if (!person || !canUseTenant(person, row.tenantId)) return true;
+      }
+      // New notes must be written by people of the row's tenant too.
+      const notes = row.comments;
+      if (Array.isArray(notes)) {
+        const had = new Set(
+          ((found?.comments as { id: string }[] | undefined) ?? []).map((c) => c.id),
+        );
+        for (const note of notes as { id: string; userId: string }[]) {
+          if (had.has(note.id)) continue;
+          const author = people.get(note.userId);
+          if (!author || !canUseTenant(author, row.tenantId)) return true;
+        }
       }
     }
   }

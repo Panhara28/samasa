@@ -116,9 +116,13 @@ export function finishScan(
 ): Promise<void> {
   return mutate((db) => {
     const seen = new Set(results.map((d) => d.hostname));
+    // A scan sees only its own tenant's CIs.
+    const scanTenant = db.scans.find((s) => s.id === scanId)?.tenantId;
     return {
       scans: db.scans.map((s) => (s.id === scanId ? { ...s, results, runs: [run, ...s.runs] } : s)),
-      cis: db.cis.map((c) => (seen.has(c.name) ? { ...c, lastSeen: nowIso() } : c)),
+      cis: db.cis.map((c) =>
+        seen.has(c.name) && c.tenantId === scanTenant ? { ...c, lastSeen: nowIso() } : c,
+      ),
     };
   });
 }

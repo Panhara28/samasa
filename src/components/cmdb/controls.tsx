@@ -396,9 +396,12 @@ export function CiLink({
   showIcon?: boolean;
   className?: string;
 }) {
-  const ci = useDb((s) => s.db.cis.find((c) => c.id === id));
+  const found = useDb((s) => s.db.cis.find((c) => c.id === id));
+  const { shows } = useTenant();
+  // A CI of a tenant the user can't see is shown by id only.
+  const ci = found && shows(found.tenantId) ? found : undefined;
   const icon = useDb((s) => s.db.ciTypes.find((t) => t.id === ci?.typeId)?.icon);
-  if (!ci) return <span className="text-muted-foreground">{id} (removed)</span>;
+  if (!ci) return <span className="text-muted-foreground">{found ? id : `${id} (removed)`}</span>;
   return (
     <Link
       href={`/cis/${id}`}
@@ -415,8 +418,13 @@ export function CiLink({
   );
 }
 export function UserName({ id }: { id: string | null }) {
-  const name = useDb((s) => s.db.users.find((u) => u.id === id)?.name);
-  return name ? <span>{name}</span> : <span className="text-warn">Unassigned</span>;
+  const user = useDb((s) => s.db.users.find((u) => u.id === id));
+  const { seesUser } = useTenant();
+  if (!user) return <span className="text-warn">Unassigned</span>;
+  // People who share no tenant with the viewer stay anonymous.
+  if (!seesUser(user))
+    return <span className="text-muted-foreground">Someone in another tenant</span>;
+  return <span>{user.name}</span>;
 }
 
 export function Meter({

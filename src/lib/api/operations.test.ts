@@ -7,6 +7,7 @@ import type { CIType, Problem } from "@/types";
 import { getDb } from "./client";
 import {
   deleteCiType,
+  finishScan,
   linkIncidentToProblem,
   markNotificationsRead,
   raiseProblem,
@@ -357,5 +358,28 @@ describe("permission checks", () => {
     as("U-06");
     await markNotificationsRead();
     expect(getDb().notifications.every((n) => n.read)).toBe(true);
+  });
+});
+
+describe("finishScan", () => {
+  it("marks as seen only CIs of the scan's own tenant", async () => {
+    const db0 = getDb();
+    const scan = db0.scans.find((x) => x.tenantId === "T-1")!;
+    const mine = db0.cis.find((c) => c.tenantId === "T-1")!;
+    const theirs = db0.cis.find((c) => c.tenantId === "T-2")!;
+    const results = [mine, theirs].map((c) => ({ hostname: c.name }) as never);
+    const run = {
+      id: "RUN-T",
+      startedAt: "",
+      durationSec: 1,
+      found: 2,
+      created: 0,
+      updated: 2,
+      status: "Completed" as const,
+    };
+    await finishScan(scan.id, run, results);
+    const db = getDb();
+    expect(db.cis.find((c) => c.id === mine.id)!.lastSeen).not.toBe(mine.lastSeen);
+    expect(db.cis.find((c) => c.id === theirs.id)!.lastSeen).toBe(theirs.lastSeen);
   });
 });

@@ -260,4 +260,34 @@ describe("people and tenants", () => {
     expect(personOutside(db, set({ requesterId: "U-09" }))).toBe(true);
     expect(personOutside(db, set({ approverId: "U-02" }))).toBe(false);
   });
+
+  it("refuses notes from people outside the row's tenant, but not old ones", () => {
+    const inc = db.incidents.find((i) => i.tenantId === "T-1")!;
+    const note = (userId: string) => ({
+      incidents: db.incidents.map((i) =>
+        i.id === inc.id
+          ? { ...i, comments: [...i.comments, { id: "C-NEW", userId, text: "x", timestamp: "" }] }
+          : i,
+      ),
+    });
+    expect(personOutside(db, note("U-09"))).toBe(true);
+    expect(personOutside(db, note("U-04"))).toBe(false);
+  });
+});
+
+describe("empty and paused tenants", () => {
+  it("treats an empty tenant as outside the user's tenants", () => {
+    const own = db.incidents.find((i) => i.tenantId === "T-1")!;
+    expect(
+      tenantOutside(hq, db, {
+        incidents: db.incidents.map((i) => (i.id === own.id ? { ...i, tenantId: "" } : i)),
+      }),
+    ).toBe(ALL_TENANTS);
+  });
+
+  it("gives a limited user whose tenants are all paused no tenant for new rows", () => {
+    const paused = db.tenants.map((t) => (t.id === "T-1" ? { ...t, active: false } : t));
+    expect(defaultTenant(hq, ALL_TENANTS, paused)).toBe("");
+    expect(defaultTenant(everyTenant, ALL_TENANTS, paused)).toBe("T-2");
+  });
 });
