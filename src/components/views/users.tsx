@@ -1,5 +1,4 @@
 "use client";
-import { formulaOnlyPerson } from "@/lib/validation";
 import { Plus, UserCog } from "lucide-react";
 import { useState } from "react";
 import { Icon } from "@/components/icon";
@@ -37,6 +36,7 @@ import { useSession } from "@/stores/session";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTenant } from "@/hooks/use-tenant";
 import { ALL_TENANTS } from "@/lib/tenancy";
+import { formulaOnlyPerson } from "@/lib/validation";
 import { CAPABILITIES, type CrudAction, type Database, type User } from "@/types";
 
 const KEYS = ["users", "roles", "ciTypes", "tenants"] as const;

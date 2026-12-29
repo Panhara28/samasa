@@ -276,6 +276,24 @@ describe("rollback when writes overlap (replay)", () => {
     expect(owner().permissions[b]).toEqual({ ...before[b], view: false });
   });
 
+  it("drops a later write that a value rule refuses once the failed write is gone", async () => {
+    // An old row whose name and email both look like formulas. A fixes the name and fails; B then
+    // set a formula-like email, which was fine only because of A.
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        users: s.db.users.map((u) => (u.id === "U-02" ? { ...u, name: "=x", email: "@x.io" } : u)),
+      },
+    }));
+    const [fix, email] = await overlapping(
+      [true, () => users().update("U-02", { name: "Fixed" })],
+      [false, () => users().update("U-02", { email: "+x@x.io" })],
+    );
+    expect(fix).toMatchObject(NETWORK_ERROR);
+    expect(email).toMatchObject({ name: "ApiError", status: 422 }); // still waiting, so it is refused itself
+    expect(user("U-02")).toMatchObject({ name: "=x", email: "@x.io" });
+  });
+
   it("keeps the later write's value when both change the same field", async () => {
     await overlapping(
       [true, () => users().update("U-02", { team: "Failed" })],
