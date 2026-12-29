@@ -3,6 +3,7 @@ import { useSession } from "@/stores/session";
 import type { CollectionKey, Database } from "@/types";
 import type { Actor } from "@/lib/rbac";
 import { ALL_TENANTS, personOutside, SHARED_DATA, tenantOutside } from "@/lib/tenancy";
+import { addsFormulaOnlyPerson } from "@/lib/validation";
 
 export class ApiError extends Error {
   constructor(
@@ -104,6 +105,11 @@ function run(write: Write, db: Database): Database {
       throw new ApiError(
         "That person does not work in this tenant, so it can't be given to them.",
         403,
+      );
+    if (addsFormulaOnlyPerson(db, changes))
+      throw new ApiError(
+        "A user's name or email must not start with = + - or @, so exported files can name them.",
+        422,
       );
     return { ...db, ...changes };
   } finally {

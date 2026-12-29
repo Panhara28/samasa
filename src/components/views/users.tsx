@@ -1,4 +1,5 @@
 "use client";
+import { formulaOnlyPerson } from "@/lib/validation";
 import { Plus, UserCog } from "lucide-react";
 import { useState } from "react";
 import { Icon } from "@/components/icon";
@@ -71,7 +72,10 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   const [f, setF] = useState(blank);
   const role = data.roles.find((r) => r.id === url.get("role")) ?? data.roles[0];
   const locked = role.id === "admin";
-  const emailOk = /^\S+@\S+\.\S+$/.test(f.email) && !data.users.some((u) => u.email === f.email);
+  const emailValid = /^\S+@\S+\.\S+$/.test(f.email) && !data.users.some((u) => u.email === f.email);
+  // Name and email can't both look like formulas: exported files couldn't name this person.
+  const formulaOnly = formulaOnlyPerson({ name: f.name.trim(), email: f.email });
+  const emailOk = emailValid && !formulaOnly;
   const toggle = (typeId: string, a: CrudAction, v: boolean) => {
     const cur = role.permissions[typeId] ?? {
       view: false,
@@ -355,7 +359,13 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
             <FormRow
               label="Email"
               required
-              error={f.email && !emailOk ? "Enter a valid email that is not in use" : ""}
+              error={
+                f.email && !emailValid
+                  ? "Enter a valid email that is not in use"
+                  : formulaOnly
+                    ? "The name or the email must not start with = + - or @"
+                    : ""
+              }
             >
               {(id) => (
                 <Input
