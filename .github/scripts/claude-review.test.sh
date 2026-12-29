@@ -154,7 +154,7 @@ for file in src/lib/a.ts "src/lib/[b] c.ts" src/app/m.sql src/types/c.ts .github
   .github/scripts/s.sh .claude/settings.json e2e/d.yml \
   src/app/page.tsx src/hooks/l.ts src/components/b.tsx public/logo.svg e2e/i.png \
   public/i.png src/app/f.woff2 src/app/favicon.ico \
-  README.md package-lock.json docs/x.ts docs/src/lib/y.ts CLAUDE.md; do
+  README.md package-lock.json docs/x.ts docs/src/lib/y.ts CLAUDE.md package.json next.config.ts; do
   mkdir -p "$(dirname "$file")" && echo 1 > "$file"
 done
 git add . && git commit -qm head
@@ -172,8 +172,8 @@ prepare
 check "prepare: passes" [ "$code" -eq 0 ]
 files="$RUNNER_TEMP/read-check/files.json"
 jq -r '.[] | select(.required) | .path' "$files" | LC_ALL=C sort > "$tmp/required"
-check "required: exactly the files under the required folders, minus the exceptions" cmp -s "$tmp/required" <(printf '%s\n' .claude/settings.json \
-  .github/scripts/s.sh .github/workflows/w.yml e2e/d.yml e2e/i.png public/logo.svg \
+check "required: exactly the files under the required folders and at the root, minus the exceptions" cmp -s "$tmp/required" <(printf '%s\n' .claude/settings.json \
+  .github/scripts/s.sh .github/workflows/w.yml CLAUDE.md e2e/d.yml e2e/i.png next.config.ts package.json public/logo.svg \
   src/app/m.sql src/app/page.tsx src/components/b.tsx src/hooks/l.ts "src/lib/[b] c.ts" src/lib/a.ts \
   src/types/c.ts)
 required() { jq -e --arg path "$1" 'any(.[]; .path == $path and .required)' "$files" > /dev/null; }
@@ -185,7 +185,12 @@ check "SVG: required" required public/logo.svg
 check "exception: font under src" exempt src/app/f.woff2
 check "exception: image under public" exempt public/i.png
 check "exception: icon under src" exempt src/app/favicon.ico
-check "changed files: the others are counted, deleted files aren't" [ "$(jq length "$files")" -eq 21 ]
+check "root config: required" required next.config.ts
+check "root CLAUDE.md: required" required CLAUDE.md
+check "root lock file: not required" exempt package-lock.json
+check "root README: not required" exempt README.md
+check "docs folder: not required" exempt docs/x.ts
+check "changed files: the others are counted, deleted files aren't" [ "$(jq length "$files")" -eq 23 ]
 
 # Writes one Read call and its result as log lines.
 id=0
@@ -237,9 +242,9 @@ check "failed read: unread" unread .github/workflows/w.yml
 check "only claimed: unread" unread e2e/d.yml
 check "the base branch's copy of .claude: unread" unread .claude/settings.json
 check "counts: changed files" grep -qx "read=4" "$tmp/output"
-check "counts: total" grep -qx "total=21" "$tmp/output"
+check "counts: total" grep -qx "total=23" "$tmp/output"
 check "counts: required read" grep -qx "required_read=3" "$tmp/output"
-check "counts: required total" grep -qx "required_total=13" "$tmp/output"
+check "counts: required total" grep -qx "required_total=16" "$tmp/output"
 
 # The hook reads the session transcript, which uses other key names.
 gate() { # gate < log lines; fills $tmp/decision

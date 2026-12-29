@@ -110,9 +110,10 @@ jobs:
           # One entry per changed file that still exists. "open" is where Claude finds the PR's
           # version: the action puts the base branch's copy of these config paths in the checkout
           # and the PR's copy in .claude-pr/.
-          # Everything under the required folders must be read, except the files in "exempt":
+          # Everything under the required folders, and every file at the repo root (the configs,
+          # CLAUDE.md, AGENTS.md), must be read, except the files in "exempt":
           #   - images, fonts and PDFs under src/ and public/ (not SVG, which can contain scripts)
-          # package-lock.json and the root config files are outside the required folders (a warning only).
+          # package-lock.json (generated) and README.md (prose) at the root are a warning only.
           jq -n --rawfile changed "$dir/changed" '
             def exempt:
               test("^(src|public)/.*\\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|pdf)$"; "i");
@@ -122,7 +123,9 @@ jobs:
                 open: (if test("^(\\.claude|\\.husky)(/|$)|^(CLAUDE|CLAUDE\\.local|AGENTS)\\.md$|^\\.(mcp\\.json|claude\\.json|gitmodules|ripgreprc)$")
                   then ".claude-pr/" + . else . end),
                 link: ($mode == "120000" or $mode == "160000"),
-                required: (test("^(src|e2e|public|\\.github/(workflows|scripts)|\\.claude)(/|$)") and (exempt | not))
+                required: ((test("^(src|e2e|public|\\.github/(workflows|scripts)|\\.claude)(/|$)")
+                    or (contains("/") | not) and (test("^(package-lock\\.json|README\\.md)$") | not))
+                  and (exempt | not))
             } ]' > "$dir/files.json"
 
           # Links and submodules can stand in for code that Claude then doesn't see.
