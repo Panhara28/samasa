@@ -66,7 +66,8 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
     u.tenantIds.length
       ? u.tenantIds.map((id) => data.tenants.find((x) => x.id === id)?.name ?? id).join(", ")
       : "All tenants";
-  const blank = { name: "", email: "", roleId: "readonly", team: "", tenant: forNew };
+  // An empty tenant means "the header's default", read when the user is saved.
+  const blank = { name: "", email: "", roleId: "readonly", team: "", tenant: "" };
   const [f, setF] = useState(blank);
   const role = data.roles.find((r) => r.id === url.get("role")) ?? data.roles[0];
   const locked = role.id === "admin";
@@ -97,7 +98,7 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
       active: true,
       source: "Local",
       lastLogin: null,
-      tenantIds: toIds(f.tenant),
+      tenantIds: toIds(f.tenant || forNew),
     };
     void runAction(() => usersApi.create(u), "User added", u.name);
     setAdding(false);
@@ -380,7 +381,7 @@ function Users({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
               {(id) => (
                 <SimpleSelect
                   id={id}
-                  value={f.tenant}
+                  value={f.tenant || forNew}
                   onChange={(tenant) => setF({ ...f, tenant })}
                   options={tenantChoices}
                 />

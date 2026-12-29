@@ -1,4 +1,5 @@
 "use client";
+import { useTenant } from "@/hooks/use-tenant";
 import { Check, Loader2, Plus, Rocket, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -119,6 +120,7 @@ export function Impact({ result }: { result: ImpactResult }) {
 }
 
 function NewChange({ data, onClose }: { data: Data; onClose: () => void }) {
+  const { forNew } = useTenant();
   const [step, setStep] = useState(0);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -166,7 +168,7 @@ function NewChange({ data, onClose }: { data: Data; onClose: () => void }) {
       plannedStart: new Date(f.start).toISOString(),
       plannedEnd: new Date(f.end).toISOString(),
       createdAt: nowIso(),
-      tenantId: data.cis.find((c) => c.id === f.ciIds[0])?.tenantId ?? "T-1",
+      tenantId: data.cis.find((c) => c.id === f.ciIds[0])?.tenantId ?? forNew,
     };
     if (
       await runAction(() => changesApi.create(row), `${row.id} submitted for approval`, row.title)
