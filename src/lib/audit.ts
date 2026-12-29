@@ -36,16 +36,38 @@ export function subjectHref(
   }
 }
 
-/** A short text for a value in an audit event: text as is, a list by its labels, anything else as JSON. */
+/**
+ * A short text for one entry of a list: an attribute as its label, type, whether it is required and
+ * its options; anything else as text.
+ */
+function entry(x: unknown): string {
+  if (!x || typeof x !== "object" || !("label" in x)) return String(x);
+  const { label, type, required, options } = x as {
+    label: unknown;
+    type?: unknown;
+    required?: unknown;
+    options?: unknown;
+  };
+  const parts = [
+    type,
+    required ? "required" : null,
+    Array.isArray(options) && options.length ? options.join("/") : null,
+  ].filter((p) => p !== null && p !== undefined && p !== "");
+  return parts.length ? `${String(label)} (${parts.join(", ")})` : String(label);
+}
+
+/** A short text for a value in an audit event: text as is, a list by its entries, anything else as JSON. */
 export function auditValue(v: unknown): string {
   if (typeof v === "string") return v;
-  if (Array.isArray(v))
-    return v
-      .map((x) =>
-        x && typeof x === "object" && "label" in x
-          ? String((x as { label: unknown }).label)
-          : String(x),
-      )
-      .join(", ");
+  if (Array.isArray(v)) return v.map(entry).join(", ");
   return JSON.stringify(v) ?? "";
+}
+
+/**
+ * Old and new text for a changed value. When the short texts read the same although the values
+ * differ (a change the summary leaves out), both sides show the full value instead.
+ */
+export function auditChange(before: unknown, after: unknown): [string, string] {
+  const [a, b] = [auditValue(before), auditValue(after)];
+  return a === b ? [JSON.stringify(before) ?? "", JSON.stringify(after) ?? ""] : [a, b];
 }

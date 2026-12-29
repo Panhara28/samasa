@@ -430,6 +430,18 @@ describe("audit entries beyond CIs", () => {
     expect(events.every((e) => e.userId === "U-01")).toBe(true);
   });
 
+  it("shows an attribute change that keeps the label", async () => {
+    const type = getDb().ciTypes.find((t) => t.attributes.length)!;
+    const n0 = getDb().audit.length;
+    const attributes = type.attributes.map((x, i) =>
+      i === 0 ? { ...x, required: !x.required } : x,
+    );
+    await saveCiType({ ...type, attributes });
+    const [e] = added(n0);
+    expect(e).toMatchObject({ subject: "ciType", field: "attributes" });
+    expect(e.oldValue).not.toBe(e.newValue);
+  });
+
   it("records a workflow test run", async () => {
     const n0 = getDb().audit.length;
     const w = getDb().workflows[0];

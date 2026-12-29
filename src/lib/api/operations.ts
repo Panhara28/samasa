@@ -18,7 +18,7 @@ import type {
   HaNode,
 } from "@/types";
 import { auditEvent, auditRow, updateCi } from "./cis";
-import { auditValue } from "@/lib/audit";
+import { auditChange } from "@/lib/audit";
 import {
   actorIn,
   ApiError,
@@ -192,9 +192,7 @@ export function saveCiType(type: CIType): Promise<void> {
       ? [auditEvent("ciType", type, "create", null, null, type.name)]
       : (["name", "icon", "category", "description", "attributes"] as const)
           .filter((k) => JSON.stringify(old[k]) !== JSON.stringify(type[k]))
-          .map((k) =>
-            auditEvent("ciType", type, "update", k, auditValue(old[k]), auditValue(type[k])),
-          );
+          .map((k) => auditEvent("ciType", type, "update", k, ...auditChange(old[k], type[k])));
     return {
       ...(audit.length ? { audit: [...audit, ...db.audit] } : {}),
       ciTypes: isNew ? [...db.ciTypes, type] : db.ciTypes.map((t) => (t.id === type.id ? type : t)),

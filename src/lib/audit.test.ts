@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AUDIT_SUBJECTS } from "@/types";
-import { auditValue, SUBJECT_ICON, SUBJECT_LABEL, subjectHref } from "./audit";
+import { auditChange, auditValue, SUBJECT_ICON, SUBJECT_LABEL, subjectHref } from "./audit";
 
 describe("subjectHref", () => {
   it.each([
@@ -31,11 +31,35 @@ describe("auditValue", () => {
   it.each([
     ["text", "text"],
     [[{ label: "IP" }, { label: "Rack" }], "IP, Rack"],
+    [
+      [
+        { label: "IP", type: "text", required: true },
+        { label: "Size", type: "select", required: false, options: ["S", "M"] },
+      ],
+      "IP (text, required), Size (select, S/M)",
+    ],
     [["a", "b"], "a, b"],
     [3, "3"],
     [{ a: 1 }, '{"a":1}'],
     [undefined, ""],
   ])("auditValue(%j) is %j", (v, expected) => {
     expect(auditValue(v)).toBe(expected);
+  });
+});
+
+describe("auditChange", () => {
+  it("shows a change to an attribute's type or required flag", () => {
+    const [a, b] = auditChange(
+      [{ label: "IP", type: "text", required: false }],
+      [{ label: "IP", type: "text", required: true }],
+    );
+    expect(a).toBe("IP (text)");
+    expect(b).toBe("IP (text, required)");
+  });
+
+  it("falls back to the full values when the short texts read the same", () => {
+    const [a, b] = auditChange([{ label: "IP", key: "ip" }], [{ label: "IP", key: "ipv4" }]);
+    expect(a).not.toBe(b);
+    expect(b).toContain("ipv4");
   });
 });
