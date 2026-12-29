@@ -149,7 +149,9 @@ export function tenantOutside(
     const ts = tenantsOfRow(key, row);
     if (ts === "none") return null;
     if (ts === "every") return ALL_TENANTS;
-    return ts.find((t) => !mine.has(t)) ?? null;
+    const bad = ts.find((t) => !mine.has(t));
+    // An empty tenant id is outside everyone's tenants: never let it read as "no problem".
+    return bad === undefined ? null : bad || ALL_TENANTS;
   };
   // A row the write adds or changes may only point at CIs of the user's tenants.
   const ciTenant = new Map<string, string>();
@@ -157,7 +159,7 @@ export function tenantOutside(
   const pointsOutside = (row: Row): string | null => {
     for (const id of ciRefs(row)) {
       const t = ciTenant.get(id);
-      if (t !== undefined && !mine.has(t)) return t;
+      if (t !== undefined && !mine.has(t)) return t || ALL_TENANTS;
     }
     return null;
   };
@@ -255,11 +257,15 @@ export function personOutside(before: Database, changes: Partial<Database>): boo
       // New notes must be written by people of the row's tenant too.
       const notes = row.comments;
       if (Array.isArray(notes)) {
-        const had = new Set(
-          ((found?.comments as { id: string }[] | undefined) ?? []).map((c) => c.id),
+        // An old note counts as old only with its own author: reusing an id or changing the author is new.
+        const had = new Map(
+          ((found?.comments as { id: string; userId: string }[] | undefined) ?? []).map((c) => [
+            c.id,
+            c.userId,
+          ]),
         );
         for (const note of notes as { id: string; userId: string }[]) {
-          if (had.has(note.id)) continue;
+          if (had.get(note.id) === note.userId) continue;
           const author = people.get(note.userId);
           if (!author || !canUseTenant(author, row.tenantId)) return true;
         }

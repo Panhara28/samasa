@@ -64,9 +64,9 @@ function Crumbs() {
   const group = NAV_GROUPS.find((g) => key && g.items.includes(key));
   const detailId =
     page && page.href !== "/" && pathname !== page.href ? pathname.split("/").pop() : undefined;
-  const { shows } = useTenant();
+  const { allows } = useTenant();
   const detailCi = useDb((s) => s.db.cis.find((c) => c.id === detailId));
-  const detail = (detailCi && shows(detailCi.tenantId) ? detailCi.name : undefined) ?? detailId;
+  const detail = (detailCi && allows(detailCi.tenantId) ? detailCi.name : undefined) ?? detailId;
   const sep = (
     <BreadcrumbSeparator>
       <ChevronRight />
@@ -120,22 +120,25 @@ function NotificationBell() {
   const changes = useDb((s) => s.db.changes);
   const problems = useDb((s) => s.db.problems);
   const cis = useDb((s) => s.db.cis);
-  const { shows } = useTenant();
-  // A notification about a ticket or CI shows only to people who can see that row.
-  const items = useMemo(
-    () =>
-      all.filter((n) => {
-        const ticket = n.href.match(/^\/(incidents|changes|problems)\?id=([^&]+)/);
-        if (ticket) {
-          const rows = { incidents, changes, problems }[ticket[1] as "incidents"];
-          return shows(rows.find((x) => x.id === ticket[2])?.tenantId);
-        }
-        const ci = n.href.match(/^\/cis\/([^/?]+)/);
-        if (ci) return shows(cis.find((x) => x.id === ci[1])?.tenantId);
-        return true;
-      }),
-    [all, incidents, changes, problems, cis, shows],
-  );
+  const { allows, everyTenant } = useTenant();
+  /**
+   * A notification about a ticket or CI shows only to people who may see that row. One whose row is
+   * gone shows only to people of every tenant, since its tenant is no longer known.
+   */
+  const items = useMemo(() => {
+    const visible = (row: { tenantId: string } | undefined) =>
+      row ? allows(row.tenantId) : everyTenant;
+    return all.filter((n) => {
+      const ticket = n.href.match(/^\/(incidents|changes|problems)\?id=([^&]+)/);
+      if (ticket) {
+        const rows = { incidents, changes, problems }[ticket[1] as "incidents"];
+        return visible(rows.find((x) => x.id === ticket[2]));
+      }
+      const ci = n.href.match(/^\/cis\/([^/?]+)/);
+      if (ci) return visible(cis.find((x) => x.id === ci[1]));
+      return true;
+    });
+  }, [all, incidents, changes, problems, cis, allows, everyTenant]);
   const unread = items.filter((n) => !n.read).length;
   const markRead = (id?: string) => void markNotificationsRead(id).catch(() => undefined);
   return (

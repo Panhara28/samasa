@@ -217,6 +217,10 @@ describe("people and tenants", () => {
       }),
     );
     expect(strays.map((r) => r.id)).toEqual([]);
+    const strayNotes = db.incidents.filter((i) =>
+      i.comments.some((c) => !canUseTenant(user(c.userId), i.tenantId)),
+    );
+    expect(strayNotes.map((i) => i.id)).toEqual([]);
   });
 
   it("refuses giving a row to someone outside its tenant, but leaves existing ones alone", () => {
@@ -289,5 +293,38 @@ describe("empty and paused tenants", () => {
     const paused = db.tenants.map((t) => (t.id === "T-1" ? { ...t, active: false } : t));
     expect(defaultTenant(hq, ALL_TENANTS, paused)).toBe("");
     expect(defaultTenant(everyTenant, ALL_TENANTS, paused)).toBe("T-2");
+  });
+
+  it("never reads an empty tenant id as allowed, in a user's tenants or a CI link", () => {
+    const helpdesk = db.users.find((u) => u.id === "U-04")!;
+    expect(
+      tenantOutside(hq, db, {
+        users: db.users.map((u) => (u.id === helpdesk.id ? { ...u, tenantIds: ["", "T-2"] } : u)),
+      }),
+    ).not.toBeNull();
+    const t1 = db.cis.find((c) => c.tenantId === "T-1")!;
+    const t2 = db.cis.find((c) => c.tenantId === "T-2")!;
+    const odd = { ...db, cis: db.cis.map((c) => (c.id === t1.id ? { ...c, tenantId: "" } : c)) };
+    const rel = {
+      id: "REL-X",
+      sourceId: t1.id,
+      targetId: t2.id,
+      type: "depends_on",
+      tenantId: "T-1",
+    };
+    expect(
+      tenantOutside(hq, odd, { relationships: [rel, ...odd.relationships] } as never),
+    ).not.toBeNull();
+  });
+
+  it("checks a note again when its id is reused or its author changes", () => {
+    const inc = db.incidents.find((i) => i.tenantId === "T-1" && i.comments.length)!;
+    const [first, ...rest] = inc.comments;
+    const swap = {
+      incidents: db.incidents.map((i) =>
+        i.id === inc.id ? { ...i, comments: [{ ...first, userId: "U-09" }, ...rest] } : i,
+      ),
+    };
+    expect(personOutside(db, swap)).toBe(true);
   });
 });

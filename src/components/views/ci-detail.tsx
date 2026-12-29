@@ -662,8 +662,8 @@ function Detail({ ci, data }: { ci: CI; data: Data }) {
 
 export function CiDetailView({ id }: { id: string }) {
   const found = useDb((s) => s.db.cis.find((c) => c.id === id));
-  const { shows } = useTenant();
-  const name = found && shows(found.tenantId) ? found.name : undefined;
+  const { allows } = useTenant();
+  const name = found && allows(found.tenantId) ? found.name : undefined;
   const { canType } = usePermissions();
   return (
     <PageShell

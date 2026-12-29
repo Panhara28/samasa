@@ -1,4 +1,5 @@
 "use client";
+import { tenantShows } from "@/hooks/use-tenant";
 import { Copy, KeyRound, Loader2, Play, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -174,12 +175,15 @@ function ApiDocs() {
         out = { error: "Body is not valid JSON" };
       }
     } else if (e.path === "/cis/{id}") {
-      const ci = db.cis.find((c) => c.id === param.trim());
+      // Like the real API would: rows of tenants the caller can't see don't exist for them.
+      const found = db.cis.find((c) => c.id === param.trim());
+      const ci = found && tenantShows(found.tenantId) ? found : undefined;
       code = ci ? 200 : 404;
       out = ci ?? { error: "CI not found" };
     } else {
-      const rows =
+      const all: { tenantId: string }[] =
         e.path === "/cis" ? db.cis : e.path === "/relationships" ? db.relationships : db.incidents;
+      const rows = all.filter((x) => tenantShows(x.tenantId));
       out = { total: rows.length, items: rows.slice(0, take) };
     }
     setRes({ code, ms: Math.round(performance.now() - t), body: JSON.stringify(out, null, 2) });

@@ -397,11 +397,11 @@ export function CiLink({
   className?: string;
 }) {
   const found = useDb((s) => s.db.cis.find((c) => c.id === id));
-  const { shows } = useTenant();
-  // A CI of a tenant the user can't see is shown by id only.
-  const ci = found && shows(found.tenantId) ? found : undefined;
+  const { allows } = useTenant();
+  // A CI of a tenant the user may not see reads like a removed one, so it doesn't reveal itself.
+  const ci = found && allows(found.tenantId) ? found : undefined;
   const icon = useDb((s) => s.db.ciTypes.find((t) => t.id === ci?.typeId)?.icon);
-  if (!ci) return <span className="text-muted-foreground">{found ? id : `${id} (removed)`}</span>;
+  if (!ci) return <span className="text-muted-foreground">{id} (removed)</span>;
   return (
     <Link
       href={`/cis/${id}`}
