@@ -211,11 +211,15 @@ export function deleteCiType(id: string): Promise<void> {
 
 /**
  * Save a business service and keep its CI's depends_on links in step with its supporting CIs. Each
- * link added or removed is recorded in the audit trail on the service's CI.
+ * link added or removed is recorded in the audit trail on the service's CI. On an edit, the
+ * service keeps the CI and tenant it already has, whatever the caller passes.
  */
-export function saveService(s: BusinessService): Promise<void> {
+export function saveService(input: BusinessService): Promise<void> {
   return mutate((db) => {
-    const isNew = !db.services.some((x) => x.id === s.id);
+    const stored = db.services.find((x) => x.id === input.id);
+    const isNew = !stored;
+    // An edit keeps the service's CI and tenant: changing them would move its links to another CI.
+    const s = stored ? { ...input, ciId: stored.ciId, tenantId: stored.tenantId } : input;
     allow(
       db,
       (a) => canOnCi(a, isNew ? "create" : "edit", "service"),
