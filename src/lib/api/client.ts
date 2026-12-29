@@ -3,6 +3,7 @@ import { useSession } from "@/stores/session";
 import type { CollectionKey, Database } from "@/types";
 import type { Actor } from "@/lib/rbac";
 import { ALL_TENANTS, personOutside, SHARED_DATA, tenantOutside } from "@/lib/tenancy";
+import { addsFormulaOnlyPerson } from "@/lib/validation";
 
 export class ApiError extends Error {
   constructor(
@@ -105,6 +106,11 @@ function run(write: Write, db: Database): Database {
         "That person does not work in this tenant, so it can't be given to them.",
         403,
       );
+    if (addsFormulaOnlyPerson(db, changes))
+      throw new ApiError(
+        "A user's name or email must not start with = + - or @, so exported files can name them.",
+        422,
+      );
     return { ...db, ...changes };
   } finally {
     running = null;
@@ -190,9 +196,9 @@ export async function mutate(apply: Apply): Promise<void> {
           try {
             return run(w, db);
           } catch (e) {
-            // A permission check inside the write said no, now that the failed write is gone:
-            // drop it, as the server would have.
-            if (e instanceof ApiError && e.status === 403) {
+            // A check inside the write said no (permission, 403, or a value rule, 422), now that the
+            // failed write is gone: drop it, as the server would have.
+            if (e instanceof ApiError && (e.status === 403 || e.status === 422)) {
               refused.set(w, e);
               return db;
             }

@@ -221,3 +221,14 @@ describe("tenant scoping", () => {
     expect(getDb().incidents.find((i) => i.id === inc.id)!.assigneeId).toBe("U-04");
   });
 });
+
+describe("people exports can name", () => {
+  it("refuses a user whose name and email both look like formulas, and saves nothing", async () => {
+    const before = getDb().users;
+    const bad = { ...before[3], id: "U-NEW", name: "=1+1", email: "+1@x.io" };
+    await expect(api.usersApi.create(bad)).rejects.toThrow(/must not start with/);
+    expect(getDb().users).toEqual(before);
+    await api.usersApi.create({ ...bad, name: "Plain Name" });
+    expect(getDb().users.some((u) => u.id === "U-NEW")).toBe(true);
+  });
+});
