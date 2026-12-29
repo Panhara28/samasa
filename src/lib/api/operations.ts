@@ -39,46 +39,70 @@ const cap = (c: Capability, what: string): WriteRule => ({
 const ADMIN = (what: string) => cap("admin", what);
 
 // The app writes these through saveCiType, deleteCiType and saveService; same rules here.
-export const ciTypesApi = resource("ciTypes", { allow: canManageCiTypes, what: "CI types" });
-export const incidentsApi = resource("incidents", cap("tickets", "incidents"));
-export const problemsApi = resource("problems", cap("tickets", "problems"));
-export const changesApi = resource("changes", cap("tickets", "changes"));
-export const servicesApi = resource("services", {
-  // Like the page: create needs create, removing needs delete, any other change needs edit.
-  allow: (a, kind) =>
-    canOnCi(a, kind === "create" ? "create" : kind === "remove" ? "delete" : "edit", "service"),
-  what: "business services",
-});
-export const scansApi = resource("scans", cap("discovery", "discovery scans"));
-export const precedenceApi = resource("precedence", cap("discovery", "source precedence"));
-export const licensesApi = resource("licenses", {
-  allow: (a) => canOnCi(a, "edit", "license-ci"),
-  what: "licenses",
-  // Like CIs: a role limited to its own CIs only touches licenses of its own CIs, before and after.
-  allowRow: (a, db, before, after) =>
-    [before, after].every((r) => !r || canOnLicense(a, "edit", r as License, db.cis)),
-  rowRefusal: "You can only change licenses that cover CIs you own, and only those CIs.",
-});
-export const baselinesApi = resource("baselines", cap("approve", "baselines"));
-export const vulnerabilitiesApi = resource("vulnerabilities", cap("approve", "vulnerabilities"));
-export const integrationsApi = resource("integrations", ADMIN("integrations"));
-export const apiKeysApi = resource("apiKeys", ADMIN("API keys"));
+export const ciTypesApi = resource(
+  "ciTypes",
+  { allow: canManageCiTypes, what: "CI types" },
+  "ciType",
+);
+export const incidentsApi = resource("incidents", cap("tickets", "incidents"), "incident");
+export const problemsApi = resource("problems", cap("tickets", "problems"), "problem");
+export const changesApi = resource("changes", cap("tickets", "changes"), "change");
+export const servicesApi = resource(
+  "services",
+  {
+    // Like the page: create needs create, removing needs delete, any other change needs edit.
+    allow: (a, kind) =>
+      canOnCi(a, kind === "create" ? "create" : kind === "remove" ? "delete" : "edit", "service"),
+    what: "business services",
+  },
+  "service",
+);
+export const scansApi = resource("scans", cap("discovery", "discovery scans"), "scan");
+export const precedenceApi = resource(
+  "precedence",
+  cap("discovery", "source precedence"),
+  "precedence",
+);
+export const licensesApi = resource(
+  "licenses",
+  {
+    allow: (a) => canOnCi(a, "edit", "license-ci"),
+    what: "licenses",
+    // Like CIs: a role limited to its own CIs only touches licenses of its own CIs, before and after.
+    allowRow: (a, db, before, after) =>
+      [before, after].every((r) => !r || canOnLicense(a, "edit", r as License, db.cis)),
+    rowRefusal: "You can only change licenses that cover CIs you own, and only those CIs.",
+  },
+  "license",
+);
+export const baselinesApi = resource("baselines", cap("approve", "baselines"), "baseline");
+export const vulnerabilitiesApi = resource(
+  "vulnerabilities",
+  cap("approve", "vulnerabilities"),
+  "vulnerability",
+);
+export const integrationsApi = resource("integrations", ADMIN("integrations"), "integration");
+export const apiKeysApi = resource("apiKeys", ADMIN("API keys"), "apiKey");
 export const notificationsApi = resource("notifications"); // any role; the tenant check still applies
-export const workflowsApi = resource("workflows", {
-  allow: (a) => hasCapability(a, "admin") || hasCapability(a, "approve"),
-  what: "workflows",
-});
-export const approvalsApi = resource("approvals", cap("approve", "approvals"));
-export const backupsApi = resource("backups", ADMIN("backups"));
-export const tenantsApi = resource("tenants", ADMIN("tenants"));
-export const credentialsApi = resource("credentials", ADMIN("credentials"));
-export const haNodesApi = resource("haNodes", ADMIN("cluster nodes"));
-export const usersApi = resource("users", ADMIN("users"));
-export const rolesApi = resource("roles", ADMIN("roles"));
-export const objectivesApi = resource("objectives", cap("governance", "objectives"));
-export const auditSlotsApi = resource("auditSlots", cap("governance", "audit slots"));
-export const trainingApi = resource("training", cap("governance", "training"));
-export const policiesApi = resource("policies", cap("governance", "policies"));
+export const workflowsApi = resource(
+  "workflows",
+  {
+    allow: (a) => hasCapability(a, "admin") || hasCapability(a, "approve"),
+    what: "workflows",
+  },
+  "workflow",
+);
+export const approvalsApi = resource("approvals", cap("approve", "approvals"), "approval");
+export const backupsApi = resource("backups", ADMIN("backups"), "backup");
+export const tenantsApi = resource("tenants", ADMIN("tenants"), "tenant");
+export const credentialsApi = resource("credentials", ADMIN("credentials"), "credential");
+export const haNodesApi = resource("haNodes", ADMIN("cluster nodes"), "haNode");
+export const usersApi = resource("users", ADMIN("users"), "user");
+export const rolesApi = resource("roles", ADMIN("roles"), "role");
+export const objectivesApi = resource("objectives", cap("governance", "objectives"), "objective");
+export const auditSlotsApi = resource("auditSlots", cap("governance", "audit slots"), "auditSlot");
+export const trainingApi = resource("training", cap("governance", "training"), "training");
+export const policiesApi = resource("policies", cap("governance", "policies"), "policy");
 export const savedViewsApi = resource("savedViews"); // anyone may save a view
 
 /**

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { AUDIT_SUBJECTS } from "@/types";
-import { auditChange, auditValue, SUBJECT_ICON, SUBJECT_LABEL, subjectHref } from "./audit";
+import {
+  auditChange,
+  auditValue,
+  rowEvents,
+  rowName,
+  rowTenant,
+  SUBJECT_ICON,
+  SUBJECT_LABEL,
+  subjectHref,
+} from "./audit";
 
 describe("subjectHref", () => {
   it.each([
@@ -42,6 +51,14 @@ describe("auditValue", () => {
     [3, "3"],
     [{ a: 1 }, '{"a":1}'],
     [undefined, ""],
+    [
+      [
+        { id: "c1", text: "Rebooted" },
+        { id: "c2", text: "Fixed" },
+      ],
+      "Rebooted, Fixed",
+    ],
+    [[{ id: "x", n: 1 }], '{"id":"x","n":1}'],
   ])("auditValue(%j) is %j", (v, expected) => {
     expect(auditValue(v)).toBe(expected);
   });
@@ -61,5 +78,82 @@ describe("auditChange", () => {
     const [a, b] = auditChange([{ label: "IP", key: "ip" }], [{ label: "IP", key: "ipv4" }]);
     expect(a).not.toBe(b);
     expect(b).toContain("ipv4");
+  });
+});
+
+describe("rowEvents", () => {
+  const inc = { id: "INC-1", title: "Disk full", status: "New", tenantId: "T-1" };
+
+  it("records an added and a removed row by name, in its tenant", () => {
+    expect(rowEvents("incident", undefined, inc)).toEqual([
+      {
+        subject: "incident",
+        subjectId: "INC-1",
+        subjectName: "Disk full",
+        tenantId: "T-1",
+        action: "create",
+        field: null,
+        oldValue: null,
+        newValue: "Disk full",
+      },
+    ]);
+    expect(rowEvents("incident", inc, undefined)[0]).toMatchObject({
+      action: "delete",
+      oldValue: "Disk full",
+      newValue: null,
+    });
+  });
+
+  it("records one update per changed field, and nothing for an unchanged row", () => {
+    const after = { ...inc, status: "Resolved", title: "Disk full on db-1" };
+    expect(rowEvents("incident", inc, after).map((e) => [e.field, e.oldValue, e.newValue])).toEqual(
+      [
+        ["title", "Disk full", "Disk full on db-1"],
+        ["status", "New", "Resolved"],
+      ],
+    );
+    expect(rowEvents("incident", inc, { ...inc })).toEqual([]);
+  });
+
+  it("never records a secret, only that it changed", () => {
+    const key: { id: string; name: string; token: string } = {
+      id: "KEY-1",
+      name: "Import",
+      token: "cmdb_demo_old",
+    };
+    const [e] = rowEvents("apiKey", key, { ...key, token: "cmdb_demo_new" });
+    expect(e).toMatchObject({
+      field: "token",
+      oldValue: "(hidden)",
+      newValue: "(hidden, changed)",
+    });
+    expect(JSON.stringify(e)).not.toContain("cmdb_demo");
+    const cred: { id: string; name: string; secret: string } = {
+      id: "CRED-1",
+      name: "SNMP",
+      secret: "s3cret",
+    };
+    expect(JSON.stringify(rowEvents("credential", cred, { ...cred, secret: "n3w" }))).not.toMatch(
+      /s3cret|n3w/,
+    );
+  });
+});
+
+describe("rowName and rowTenant", () => {
+  it("names a row by its name, title, team, source or scope, else its id", () => {
+    expect(rowName({ id: "1", name: "A" } as { id: string })).toBe("A");
+    expect(rowName({ id: "1", title: "T" } as { id: string })).toBe("T");
+    expect(rowName({ id: "1", team: "Ops" } as { id: string })).toBe("Ops");
+    expect(rowName({ id: "BK-1" })).toBe("BK-1");
+  });
+
+  it("gives an event the row's tenant, a tenant its own id, and a user their single tenant", () => {
+    expect(rowTenant({ id: "INC-1", tenantId: "T-2" } as { id: string }, "incident")).toBe("T-2");
+    expect(rowTenant({ id: "T-1" }, "tenant")).toBe("T-1");
+    const user = (allTenants: boolean, tenantIds: string[]) =>
+      ({ id: "U-1", allTenants, tenantIds }) as { id: string };
+    expect(rowTenant(user(false, ["T-1"]), "user")).toBe("T-1");
+    expect(rowTenant(user(true, []), "user")).toBeUndefined();
+    expect(rowTenant({ id: "ROLE-1" }, "role")).toBeUndefined();
   });
 });

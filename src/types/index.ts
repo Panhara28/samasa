@@ -80,7 +80,33 @@ export interface Relationship {
 export const AUDIT_ACTIONS = ["create", "update", "delete", "relate"] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 /** What an audit event is about: a CI, or one of the things around CIs. */
-export const AUDIT_SUBJECTS = ["ci", "ciType", "workflow", "problem", "haNode"] as const;
+export const AUDIT_SUBJECTS = [
+  "ci",
+  "ciType",
+  "workflow",
+  "problem",
+  "haNode",
+  "incident",
+  "change",
+  "service",
+  "scan",
+  "precedence",
+  "license",
+  "baseline",
+  "vulnerability",
+  "integration",
+  "apiKey",
+  "approval",
+  "backup",
+  "tenant",
+  "credential",
+  "user",
+  "role",
+  "objective",
+  "auditSlot",
+  "training",
+  "policy",
+] as const;
 export type AuditSubject = (typeof AUDIT_SUBJECTS)[number];
 export interface AuditEvent {
   id: string;

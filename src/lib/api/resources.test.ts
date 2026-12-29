@@ -302,3 +302,64 @@ describe("licenses follow CI ownership", () => {
     expect(getDb().licenses.some((l) => l.id === "LIC-NEW")).toBe(true);
   });
 });
+
+describe("generic saves write audit entries", () => {
+  const newEvents = (n0: number) => getDb().audit.slice(0, getDb().audit.length - n0);
+
+  it("records an incident update by the signed-in user, in the incident's tenant", async () => {
+    useSession.setState({ userId: "U-04" }); // Helpdesk, Head Office
+    const inc = getDb().incidents.find((i) => i.tenantId === "T-1" && i.status !== "Resolved")!;
+    const n0 = getDb().audit.length;
+    await api.incidentsApi.update(inc.id, { status: "Resolved" });
+    expect(newEvents(n0)).toEqual([
+      expect.objectContaining({
+        subject: "incident",
+        subjectId: inc.id,
+        subjectName: inc.title,
+        action: "update",
+        field: "status",
+        oldValue: inc.status,
+        newValue: "Resolved",
+        userId: "U-04",
+        tenantId: "T-1",
+      }),
+    ]);
+  });
+
+  it("lets an admin of one tenant change a user of that tenant, and records it there", async () => {
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        users: s.db.users.map((u) =>
+          u.id === "U-01" ? { ...u, allTenants: false, tenantIds: ["T-1"] } : u,
+        ),
+      },
+    }));
+    const n0 = getDb().audit.length;
+    await api.usersApi.update("U-04", { team: "Service desk" });
+    expect(newEvents(n0)).toEqual([
+      expect.objectContaining({ subject: "user", field: "team", tenantId: "T-1" }),
+    ]);
+  });
+
+  it("keeps secrets out of the trail", async () => {
+    const key = getDb().apiKeys[0];
+    const n0 = getDb().audit.length;
+    await api.apiKeysApi.update(key.id, { token: "cmdb_demo_rotated" });
+    const [e] = newEvents(n0);
+    expect(e).toMatchObject({ subject: "apiKey", field: "token", oldValue: "(hidden)" });
+    expect(JSON.stringify(getDb().audit)).not.toContain(key.token);
+    expect(JSON.stringify(getDb().audit)).not.toContain("cmdb_demo_rotated");
+  });
+
+  it("records nothing for refused writes, or for personal notifications and saved views", async () => {
+    const n0 = getDb().audit.length;
+    useSession.setState({ userId: "U-06" }); // Read-only
+    await expect(api.policiesApi.update(getDb().policies[0].id, { title: "x" })).rejects.toThrow();
+    await api.notificationsApi.update(
+      getDb().notifications.find((n) => n.tenantId === undefined || n.tenantId === "T-1")!.id,
+      { read: true },
+    );
+    expect(getDb().audit.length).toBe(n0);
+  });
+});

@@ -467,7 +467,7 @@ export const GUIDES: Guide[] = [
     href: "/audit",
     group: "Configuration",
     summary:
-      "A permanent record of every change to your CIs, plus changes to CI types, workflow test runs, problems raised or linked, and failovers: who changed what, when, and the value before and after.",
+      "A permanent record of every change to your CIs and to the records and settings around them, such as tickets, workflows, users and roles: who changed what, when, and the value before and after. Secrets are never shown, only that they changed.",
     who: "Everyone can view. Nobody can edit it.",
     terms: [["Audit event", "One recorded action. Saving three fields creates three events."]],
     steps: [
@@ -483,7 +483,7 @@ export const GUIDES: Guide[] = [
       ),
       s(
         "Filter by kind",
-        "Show only CIs, or only changes to CI types, workflows, problems or cluster nodes.",
+        "Show only CIs, or only one kind of record, such as incidents, workflows or users.",
         button("Kind"),
       ),
       s("Filter by person", "See everything one person has changed.", button("User")),
