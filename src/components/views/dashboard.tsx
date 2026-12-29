@@ -52,6 +52,7 @@ import {
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
+import { SUBJECT_ICON, subjectHref } from "@/lib/audit";
 import { isStale, qualityScore, fieldLabel } from "@/lib/domain";
 import { daysUntil, fmtAgo, fmtNumber } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -371,20 +372,26 @@ function ActivityCard({
           {audit.slice(0, 5).map((e) => (
             <li key={e.id}>
               <Link
-                href={e.action === "delete" ? "/audit" : `/cis/${e.ciId}?tab=history`}
+                href={
+                  e.subject === "ci" && e.action !== "delete"
+                    ? `/cis/${e.subjectId}?tab=history`
+                    : (subjectHref(e) ?? "/audit")
+                }
                 className="flex items-center gap-3 rounded-lg py-2.5 hover:bg-muted/50 focus-visible:outline-2"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/50">
                   <Icon
                     name={
-                      types.find((x) => x.id === cis.find((c) => c.id === e.ciId)?.typeId)?.icon ??
-                      "box"
+                      e.subject === "ci"
+                        ? (types.find((x) => x.id === cis.find((c) => c.id === e.subjectId)?.typeId)
+                            ?.icon ?? "box")
+                        : SUBJECT_ICON[e.subject]
                     }
                     className="size-4"
                   />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{e.ciName}</span>
+                  <span className="block truncate font-medium">{e.subjectName}</span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {users.find((u) => u.id === e.userId)?.name} · {describeEvent(e, types)}
                   </span>

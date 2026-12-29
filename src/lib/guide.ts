@@ -467,19 +467,24 @@ export const GUIDES: Guide[] = [
     href: "/audit",
     group: "Configuration",
     summary:
-      "A permanent record of every change to your CIs: who changed what, when, and the value before and after.",
+      "A permanent record of every change to your CIs, and to CI types, workflows, problems and cluster nodes: who changed what, when, and the value before and after.",
     who: "Everyone can view. Nobody can edit it.",
     terms: [["Audit event", "One recorded action. Saving three fields creates three events."]],
     steps: [
       s(
         "Search",
-        "Look for a CI name, a field such as location, or an old or new value.",
+        "Look for a CI or other item by name, a field such as location, or an old or new value.",
         "main input[aria-label='Search audit trail']",
       ),
       s(
         "Filter by action",
         "Choose Create, Update, Delete or Relate. Relate means a link between two CIs was added or removed.",
         button("Action"),
+      ),
+      s(
+        "Filter by kind",
+        "Show only CIs, or only changes to CI types, workflows, problems or cluster nodes.",
+        button("Kind"),
       ),
       s("Filter by person", "See everything one person has changed.", button("User")),
       s("Limit the period", "Show the last 1, 7 or 30 days.", button("Last days")),

@@ -79,17 +79,24 @@ export interface Relationship {
 
 export const AUDIT_ACTIONS = ["create", "update", "delete", "relate"] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+/** What an audit event is about: a CI, or one of the things around CIs. */
+export const AUDIT_SUBJECTS = ["ci", "ciType", "workflow", "problem", "haNode"] as const;
+export type AuditSubject = (typeof AUDIT_SUBJECTS)[number];
 export interface AuditEvent {
   id: string;
-  ciId: string;
-  ciName: string;
+  /** The kind of thing that changed. */
+  subject: AuditSubject;
+  subjectId: string;
+  /** Its name when the event was recorded, so a deleted one can still be named. */
+  subjectName: string;
   userId: string;
   action: AuditAction;
   field: string | null;
   oldValue: string | null;
   newValue: string | null;
   timestamp: ISODate;
-  tenantId: string;
+  /** The tenant of what changed. None for shared things: CI types, workflows, cluster nodes. */
+  tenantId?: string;
 }
 
 export interface CrudPermission {

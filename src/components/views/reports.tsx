@@ -23,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useUrlState } from "@/hooks/use-url-state";
+import { SUBJECT_LABEL } from "@/lib/audit";
 import { runAction } from "@/lib/actions";
 import { sleep } from "@/lib/api";
 import { cvssLabel, isStale, missingFields, fieldLabel } from "@/lib/domain";
@@ -130,7 +131,8 @@ const REPORTS: ReportDef[] = [
     rows: (d) =>
       d.audit.map((a) => ({
         When: fmtDateTime(a.timestamp),
-        CI: a.ciName,
+        Item: a.subjectName,
+        Kind: SUBJECT_LABEL[a.subject],
         Action: humanize(a.action),
         Field: a.field ? fieldLabel(a.field, d.ciTypes) : "",
         Old: a.oldValue ?? "",

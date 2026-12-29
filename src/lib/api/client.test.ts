@@ -462,7 +462,11 @@ describe("rollback when writes overlap (replay)", () => {
       // It was still waiting for the server, so the page hears the real reason, not success.
       expect(deleted).toMatchObject({ status: 403 });
       expect(getDb().cis.some((c) => c.id === ci.id)).toBe(true);
-      expect(getDb().audit.some((a) => a.ciId === ci.id && a.action === "delete")).toBe(false);
+      expect(
+        getDb().audit.some(
+          (a) => a.subject === "ci" && a.subjectId === ci.id && a.action === "delete",
+        ),
+      ).toBe(false);
     });
 
     it("drops a change approval that only a failed capability grant allowed", async () => {
@@ -766,7 +770,9 @@ describe("rollback when writes overlap (replay)", () => {
           },
         ],
       );
-      const deleted = getDb().audit.find((a) => a.ciId === ci.id && a.action === "delete");
+      const deleted = getDb().audit.find(
+        (a) => a.subject === "ci" && a.subjectId === ci.id && a.action === "delete",
+      );
       expect(deleted?.oldValue).toBe(ci.name);
       network.succeed();
       await undo();

@@ -1,6 +1,14 @@
 import { completeness } from "@/lib/domain";
 import { canOnCi } from "@/lib/rbac";
-import type { AuditAction, AuditEvent, CI, CrudAction, Database, RelationType } from "@/types";
+import type {
+  AuditAction,
+  AuditEvent,
+  CI,
+  CrudAction,
+  Database,
+  RelationType,
+  AuditSubject,
+} from "@/types";
 import { actorIn, ApiError, getActor, getDb, mutate, newId, nowIso } from "./client";
 
 export type CiInput = Omit<CI, "id" | "completenessScore" | "createdAt" | "health" | "lastSeen">;
@@ -15,8 +23,10 @@ function assertAllowed(db: Database, action: CrudAction, cis: Pick<CI, "typeId" 
     throw new ApiError(`The ${actor.role.name} role cannot ${action} this CI.`, 403);
 }
 
-export function auditRow(
-  ci: Pick<CI, "id" | "name" | "tenantId">,
+/** One audit event about anything audited. Shared things (no tenant) record none. */
+export function auditEvent(
+  subject: AuditSubject,
+  of: { id: string; name: string; tenantId?: string },
   action: AuditAction,
   field: string | null,
   oldValue: string | null,
@@ -24,17 +34,27 @@ export function auditRow(
 ): AuditEvent {
   return {
     id: newId("AUD"),
-    ciId: ci.id,
-    ciName: ci.name,
+    subject,
+    subjectId: of.id,
+    subjectName: of.name,
     userId: getActor().user.id,
     action,
     field,
     oldValue,
     newValue,
     timestamp: nowIso(),
-    tenantId: ci.tenantId,
+    ...(of.tenantId ? { tenantId: of.tenantId } : {}),
   };
 }
+
+/** One audit event about a CI. */
+export const auditRow = (
+  ci: Pick<CI, "id" | "name" | "tenantId">,
+  action: AuditAction,
+  field: string | null,
+  oldValue: string | null,
+  newValue: string | null,
+): AuditEvent => auditEvent("ci", ci, action, field, oldValue, newValue);
 
 const show = (db: Database, field: string, v: unknown): string =>
   field === "ownerId"

@@ -113,7 +113,8 @@ describe("saveService", () => {
     expect(rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          ciId: s.ciId,
+          subject: "ci",
+          subjectId: s.ciId,
           action: "relate",
           field: "depends_on",
           oldValue: null,
@@ -121,7 +122,8 @@ describe("saveService", () => {
           userId: "U-02",
         }),
         expect.objectContaining({
-          ciId: s.ciId,
+          subject: "ci",
+          subjectId: s.ciId,
           action: "relate",
           field: "depends_on",
           oldValue: name(dropped),
@@ -395,5 +397,110 @@ describe("finishScan", () => {
     const db = getDb();
     expect(db.cis.find((c) => c.id === mine.id)!.lastSeen).not.toBe(mine.lastSeen);
     expect(db.cis.find((c) => c.id === theirs.id)!.lastSeen).toBe(theirs.lastSeen);
+  });
+});
+
+describe("audit entries beyond CIs", () => {
+  /** The events a write added, newest first. */
+  const added = (before: number) => getDb().audit.slice(0, getDb().audit.length - before);
+  /** Events of one save come in no set order: compare as sets. */
+  const same = (got: unknown[][], want: unknown[][]) =>
+    expect(got.map((x) => JSON.stringify(x)).sort()).toEqual(
+      want.map((x) => JSON.stringify(x)).sort(),
+    );
+
+  it("records a new CI type, each changed part of one, and its deletion, with no tenant", async () => {
+    const n0 = getDb().audit.length;
+    const type: CIType = { ...getDb().ciTypes[0], id: "type-new", name: "Edge box" };
+    await saveCiType(type);
+    await saveCiType({ ...type, name: "Edge router", description: "Branch routers" });
+    await saveCiType({ ...type, name: "Edge router", description: "Branch routers" }); // no change
+    await deleteCiType(type.id);
+    const events = added(n0);
+    same(
+      events.map((e) => [e.subject, e.action, e.field, e.oldValue, e.newValue]),
+      [
+        ["ciType", "create", null, null, "Edge box"],
+        ["ciType", "update", "name", "Edge box", "Edge router"],
+        ["ciType", "update", "description", type.description, "Branch routers"],
+        ["ciType", "delete", null, "Edge router", null],
+      ],
+    );
+    expect(events.every((e) => e.subjectId === type.id && e.tenantId === undefined)).toBe(true);
+    expect(events.every((e) => e.userId === "U-01")).toBe(true);
+  });
+
+  it("records a workflow test run", async () => {
+    const n0 = getDb().audit.length;
+    const w = getDb().workflows[0];
+    await runWorkflow(w);
+    expect(added(n0)).toEqual([
+      expect.objectContaining({
+        subject: "workflow",
+        subjectId: w.id,
+        subjectName: w.name,
+        action: "update",
+        field: "runs",
+        oldValue: String(w.runs),
+        newValue: String(w.runs + 1),
+      }),
+    ]);
+  });
+
+  it("records a raised problem and incidents joining and leaving problems, in their tenant", async () => {
+    const db0 = getDb();
+    const [from, to] = db0.problems;
+    const incidentId = db0.incidents.find((i) => !from.incidentIds.includes(i.id))!.id;
+    const problem: Problem = { ...from, id: "PRB-999", title: "Disk fills up", incidentIds: [] };
+    await raiseProblem(problem);
+    await linkIncidentToProblem(incidentId, from.id);
+    await linkIncidentToProblem(incidentId, to.id);
+    await linkIncidentToProblem(incidentId, to.id); // already there: nothing new
+    const events = added(db0.audit.length);
+    same(
+      events.map((e) => [e.subjectId, e.action, e.oldValue, e.newValue]),
+      [
+        ["PRB-999", "create", null, "Disk fills up"],
+        [from.id, "relate", null, incidentId],
+        // Moving it: it leaves one problem and joins the other.
+        [to.id, "relate", null, incidentId],
+        [from.id, "relate", incidentId, null],
+      ],
+    );
+    expect(events.every((e) => e.subject === "problem")).toBe(true);
+    for (const e of events)
+      expect(e.tenantId, e.id).toBe(
+        e.subjectId === "PRB-999"
+          ? problem.tenantId
+          : getDb().problems.find((p) => p.id === e.subjectId)!.tenantId,
+      );
+  });
+
+  it("records a failover: the node going offline and both roles swapping", async () => {
+    const [primary, standby] = [
+      getDb().haNodes.find((n) => n.role === "Primary")!,
+      getDb().haNodes.find((n) => n.role === "Standby")!,
+    ];
+    const n0 = getDb().audit.length;
+    await takeHaNodeOffline(primary.id);
+    await takeHaNodeOffline(primary.id); // already offline: nothing new
+    await swapHaRoles(primary.id, standby.id);
+    same(
+      added(n0).map((e) => [e.subject, e.subjectId, e.field, e.oldValue, e.newValue]),
+      [
+        ["haNode", primary.id, "status", primary.status, "Offline"],
+        ["haNode", primary.id, "role", "Primary", "Standby"],
+        ["haNode", standby.id, "role", "Standby", "Primary"],
+      ],
+    );
+  });
+
+  it("writes nothing to the audit trail when the write is refused", async () => {
+    useSession.setState({ userId: "U-06" }); // Read-only
+    const before = getDb().audit;
+    await expect(saveCiType({ ...getDb().ciTypes[0], name: "x" })).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(getDb().audit).toEqual(before);
   });
 });
