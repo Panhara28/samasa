@@ -1,3 +1,4 @@
+import { canUseTenant } from "@/lib/tenancy";
 import { completeness } from "@/lib/domain";
 import { canManageCiTypes, canOnCi, hasCapability, type Actor } from "@/lib/rbac";
 import type {
@@ -319,10 +320,16 @@ export function raiseProblem(problem: Problem): Promise<void> {
  * Mark one notification read, or all of them when no id is given. No permission check: the bell is
  * one shared inbox with no owner per notification, and every signed-in user may clear it.
  */
+/** Mark one notification, or all the user may see, as read. Other tenants' notifications are left alone. */
 export function markNotificationsRead(id?: string): Promise<void> {
-  return mutate((db) => ({
-    notifications: db.notifications.map((n) => (!id || n.id === id ? { ...n, read: true } : n)),
-  }));
+  return mutate((db) => {
+    const { user } = actorIn(db);
+    return {
+      notifications: db.notifications.map((n) =>
+        (!id || n.id === id) && canUseTenant(user, n.tenantId) ? { ...n, read: true } : n,
+      ),
+    };
+  });
 }
 
 /** First step of a failover drill: the primary stops answering. Admin only, like the rest of it. */

@@ -354,10 +354,15 @@ describe("permission checks", () => {
     expect(getDb()).not.toEqual(before);
   });
 
-  it("markNotificationsRead works for every role, even Read-only", async () => {
-    as("U-06");
+  it("markNotificationsRead works for every role, even Read-only, on the user's own tenants", async () => {
+    as("U-06"); // Head Office
+    const before = getDb().notifications;
     await markNotificationsRead();
-    expect(getDb().notifications.every((n) => n.read)).toBe(true);
+    for (const n of getDb().notifications) {
+      const was = before.find((x) => x.id === n.id)!;
+      expect(n.read, n.id).toBe(n.tenantId === undefined || n.tenantId === "T-1" ? true : was.read);
+    }
+    expect(before.some((n) => n.tenantId === "T-2" && !n.read)).toBe(true); // the case is covered
   });
 });
 

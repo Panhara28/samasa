@@ -1268,6 +1268,9 @@ export function createSeed(now: Date = new Date()): Database {
   ];
   const openInc =
     incidents.filter((x) => x.priority === "Critical" && !x.resolvedAt)[0] ?? incidents[0];
+  // Drift is counted per tenant, so the notification can belong to one.
+  const driftTenant = drift[0]?.tenantId ?? "T-1";
+  const driftHere = drift.filter((d) => d.tenantId === driftTenant);
   const notifications: Notification[] = [
     {
       id: "N-1",
@@ -1277,6 +1280,7 @@ export function createSeed(now: Date = new Date()): Database {
       href: `/incidents?id=${openInc.id}`,
       read: false,
       timestamp: ago(0.03),
+      tenantId: openInc.tenantId,
     },
     {
       id: "N-2",
@@ -1286,6 +1290,7 @@ export function createSeed(now: Date = new Date()): Database {
       href: `/changes?id=${changes[0].id}`,
       read: false,
       timestamp: ago(0.12),
+      tenantId: changes[0].tenantId,
     },
     {
       id: "N-3",
@@ -1295,15 +1300,17 @@ export function createSeed(now: Date = new Date()): Database {
       href: "/licenses",
       read: false,
       timestamp: ago(0.4),
+      tenantId: licenses[0].tenantId,
     },
     {
       id: "N-4",
       title: "Configuration drift detected",
-      body: `${drift.length} CIs differ from baseline`,
+      body: `${driftHere.length} CIs differ from baseline`,
       severity: "warning",
       href: "/baselines",
       read: false,
       timestamp: ago(0.9),
+      tenantId: driftTenant,
     },
     {
       id: "N-5",
@@ -1313,6 +1320,7 @@ export function createSeed(now: Date = new Date()): Database {
       href: "/discovery",
       read: true,
       timestamp: ago(1.2),
+      tenantId: scans.find((s) => s.name === "DC1 server sweep")?.tenantId,
     },
     {
       id: "N-6",

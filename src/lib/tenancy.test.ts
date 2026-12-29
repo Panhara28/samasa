@@ -191,9 +191,24 @@ describe("tenantOutside", () => {
       ).toBe(SHARED_DATA);
     });
 
-    it("leaves the shared inbox and saved views open", () => {
-      const notifications = db.notifications.map((n) => ({ ...n, read: true }));
-      expect(tenantOutside(hq, db, { notifications })).toBeNull();
+    it("keeps notifications to their tenant; ones without a tenant are for everyone", () => {
+      const mark = (pick: (t: string | undefined) => boolean) => ({
+        notifications: db.notifications.map((n) => (pick(n.tenantId) ? { ...n, read: true } : n)),
+      });
+      expect(
+        tenantOutside(
+          hq,
+          db,
+          mark((t) => t === undefined || t === "T-1"),
+        ),
+      ).toBeNull();
+      expect(
+        tenantOutside(
+          hq,
+          db,
+          mark(() => true),
+        ),
+      ).toBe("T-2");
     });
   });
 });
@@ -326,5 +341,19 @@ describe("empty and paused tenants", () => {
       ),
     };
     expect(personOutside(db, swap)).toBe(true);
+  });
+
+  it("seeds notifications with the tenant of what they are about", () => {
+    for (const n of db.notifications) {
+      const ticket = n.href.match(/^\/(incidents|changes)\?id=(.+)$/);
+      if (ticket) {
+        const rows: { id: string; tenantId: string }[] = db[ticket[1] as "incidents" | "changes"];
+        expect(n.tenantId, n.id).toBe(rows.find((x) => x.id === ticket[2])!.tenantId);
+      }
+    }
+    expect(db.notifications.find((n) => n.href === "/licenses")!.tenantId).toBe(
+      db.licenses[0].tenantId,
+    );
+    expect(db.notifications.find((n) => n.href === "/backup")!.tenantId).toBeUndefined();
   });
 });

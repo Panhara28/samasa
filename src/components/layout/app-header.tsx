@@ -129,6 +129,7 @@ function NotificationBell() {
     const visible = (row: { tenantId: string } | undefined) =>
       row ? allows(row.tenantId) : everyTenant;
     return all.filter((n) => {
+      if (n.tenantId !== undefined) return allows(n.tenantId);
       const ticket = n.href.match(/^\/(incidents|changes|problems)\?id=([^&]+)/);
       if (ticket) {
         const rows = { incidents, changes, problems }[ticket[1] as "incidents"];
