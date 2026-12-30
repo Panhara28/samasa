@@ -229,28 +229,69 @@ export const ignoreConflict = (id: string) =>
     conflicts: db.conflicts.map((c) => (c.id === id ? { ...c, status: "Ignored" } : c)),
   }));
 
-/** Accept: the baseline takes the current value. Revert: the CI goes back to the baseline value. */
+/** May the actor settle this drift this way? Throws the refusal the server would give. */
+function checkDrift(db: Database, id: string, action: "Accepted" | "Reverted"): DriftEvent {
+  const drift = db.drift.find((d) => d.id === id);
+  if (!drift) throw new ApiError("That drift no longer exists.", 404);
+  if (drift.status !== "Open")
+    throw new ApiError(`That drift was already ${drift.status.toLowerCase()}.`, 409);
+  const ci = db.cis.find((c) => c.id === drift.ciId);
+  const actor = actorIn(db);
+  // Both change the CI's record; accepting also changes the approved baseline, so it needs approve.
+  if (!ci || !canOnCi(actor, "edit", ci.typeId, ci))
+    throw new ApiError(`The ${actor.role.name} role cannot change this CI.`, 403);
+  if (action === "Accepted" && !hasCapability(actor, "approve"))
+    throw new ApiError(`The ${actor.role.name} role cannot change approved baselines.`, 403);
+  return drift;
+}
+
+/**
+ * Accept: the baseline takes the current value, approved by whoever accepts. Revert: the CI goes back
+ * to the baseline value. Both are checked inside the write and recorded in the audit trail.
+ */
 export async function resolveDrift(
-  drift: DriftEvent,
+  input: DriftEvent,
   action: "Accepted" | "Reverted",
 ): Promise<void> {
   if (action === "Reverted") {
+    // Check first, so a refused revert doesn't change the CI; updateCi records the CI change.
+    const drift = checkDrift(getDb(), input.id, action);
     const ci = getDb().cis.find((c) => c.id === drift.ciId);
     const value =
       typeof ci?.attributes[drift.field] === "number" ? Number(drift.expected) : drift.expected;
     await updateCi(drift.ciId, { attributes: { [drift.field]: value } });
   }
-  await mutate((db) => ({
-    drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
-    baselines:
-      action === "Accepted"
-        ? db.baselines.map((b) =>
-            b.id === drift.baselineId
-              ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual } }
-              : b,
-          )
-        : db.baselines,
-  }));
+  await mutate((db) => {
+    const drift = checkDrift(db, input.id, action);
+    const baseline = db.baselines.find((b) => b.id === drift.baselineId);
+    // Accepting writes into the baseline, so it has to be there.
+    if (action === "Accepted" && !baseline)
+      throw new ApiError("That drift's baseline no longer exists.", 404);
+    const approvedBy = actorIn(db).user.id;
+    return {
+      drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
+      ...(action === "Accepted" && baseline
+        ? {
+            baselines: db.baselines.map((b) =>
+              b.id === baseline.id
+                ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual }, approvedBy }
+                : b,
+            ),
+            audit: [
+              auditEvent(
+                "baseline",
+                baseline,
+                "update",
+                drift.field,
+                baseline.snapshot[drift.field] ?? drift.expected,
+                drift.actual,
+              ),
+              ...db.audit,
+            ],
+          }
+        : {}),
+    };
+  });
 }
 
 /**
