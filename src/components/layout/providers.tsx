@@ -14,9 +14,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const t = useT();
 
   useEffect(() => {
-    void Promise.all([useSession.persist.rehydrate(), useDb.persist.rehydrate()]).then(() =>
-      useSession.setState({ ready: true }),
-    );
+    void Promise.all([useSession.persist.rehydrate(), useDb.persist.rehydrate()]).then(() => {
+      useSession.setState({ ready: true });
+      if (useDb.getState().recovered)
+        toast.warning("Your saved demo data couldn't be read, so the demo data was reset.");
+    });
   }, []);
   useEffect(() => {
     document.documentElement.lang = locale;
