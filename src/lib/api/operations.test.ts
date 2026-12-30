@@ -11,6 +11,7 @@ import {
   linkIncidentToProblem,
   markNotificationsRead,
   raiseProblem,
+  resolveDrift,
   runWorkflow,
   saveCiType,
   saveService,
@@ -514,5 +515,60 @@ describe("audit entries beyond CIs", () => {
       status: 403,
     });
     expect(getDb().audit).toEqual(before);
+  });
+});
+
+describe("resolveDrift", () => {
+  // DRF-01's CI belongs to nobody; give it to the CI Owner, who can edit it but not approve.
+  const ownedDrift = () => {
+    const d = getDb().drift.find((x) => x.id === "DRF-01")!;
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        cis: s.db.cis.map((c) => (c.id === d.ciId ? { ...c, ownerId: "U-03" } : c)),
+        users: s.db.users.map((u) => (u.id === "U-03" ? { ...u, allTenants: true } : u)),
+      },
+    }));
+    return d;
+  };
+
+  it("refuses a CI Owner accepting drift into the approved baseline, and saves nothing", async () => {
+    const d = ownedDrift();
+    useSession.setState({ userId: "U-03" });
+    const before = getDb();
+    await expect(resolveDrift(d, "Accepted")).rejects.toMatchObject({ status: 403 });
+    expect(getDb().baselines).toEqual(before.baselines);
+    expect(getDb().drift).toEqual(before.drift);
+    expect(getDb().audit).toEqual(before.audit);
+  });
+
+  it("lets the CI Owner revert their own CI to the baseline", async () => {
+    const d = ownedDrift();
+    useSession.setState({ userId: "U-03" });
+    await resolveDrift(d, "Reverted");
+    expect(getDb().drift.find((x) => x.id === d.id)?.status).toBe("Reverted");
+    expect(String(getDb().cis.find((c) => c.id === d.ciId)?.attributes[d.field])).toBe(d.expected);
+  });
+
+  it("accepts as an approver: baseline takes the value, names them, and records it", async () => {
+    const d = getDb().drift.find((x) => x.id === "DRF-01")!;
+    const b = getDb().baselines.find((x) => x.id === d.baselineId)!;
+    useSession.setState({ userId: "U-02" });
+    const n0 = getDb().audit.length;
+    await resolveDrift(d, "Accepted");
+    expect(getDb().baselines.find((x) => x.id === b.id)).toMatchObject({
+      approvedBy: "U-02",
+      snapshot: { ...b.snapshot, [d.field]: d.actual },
+    });
+    expect(getDb().audit.slice(0, getDb().audit.length - n0)).toEqual([
+      expect.objectContaining({
+        subject: "baseline",
+        subjectId: b.id,
+        field: d.field,
+        newValue: d.actual,
+        userId: "U-02",
+      }),
+    ]);
+    await expect(resolveDrift(d, "Accepted")).rejects.toMatchObject({ status: 409 });
   });
 });
