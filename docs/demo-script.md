@@ -30,13 +30,14 @@ Atlas is the single source of truth for everything IT runs, who owns it, and wha
 ## 3. Change safely (4 min)
 
 - Open **Changes** and create a change on that CI. Show the impact analysis: which services and CIs it touches.
-- Switch to **Dara Kim (CMDB Manager)** with the role switcher and approve it.
+- Still as the admin, open the change: there is no Approve button, only a note that someone else has to decide. Nobody approves their own change.
+- Switch to **Dara Kim (CMDB Manager)** with the role switcher and approve it. A decision is final: a rejected change can't be approved later.
 - Back on the CI, edit a field and save. Open its **History** tab: old value, new value, who, when.
 - Open **Audit Trail**. Filter by **Kind** to show that CI types, workflows, tickets, users and settings are recorded too. Secrets only ever show as "(hidden)".
 
 ## 4. Roles and tenants (4 min)
 
-- Switch to **Sreymom Ly (CI Owner)**. They can edit only the CIs they own, and licenses that cover only their CIs.
+- Switch to **Sreymom Ly (CI Owner)**. They can edit only the CIs they own, and licenses that cover only their CIs. On **Baselines & Drift** there is no Accept button for them: only an approver can accept drift into the approved baseline.
 - Switch to **Rithy Meas (Read-only)**. Edit buttons are gone, and a save would be refused anyway.
 - Switch to **Vannak Heng (Helpdesk, Head Office)**. The tenant switcher lists only Head Office, and lists, search, notifications and people show only Head Office data. As the admin, the same pages show both tenants, and the header switcher can narrow to one.
 - Switch back to **Sokha Chan (Admin)**. Open **Users & Roles** to show per-CI-type permissions and each user's tenants.
@@ -55,8 +56,6 @@ Atlas is the single source of truth for everything IT runs, who owns it, and wha
 
 ## Avoid during the demo
 
-- **Re-deciding a change.** Approve or reject a pending change only once. Changing a decision afterwards isn't blocked yet and isn't recorded (finding 3 in `docs/security-audit-2026-12-29.md`).
-- **Accepting drift as a CI Owner** on **Baselines & Drift**. It skips the approval check today (finding 2).
 - **Editing a seeded license as the CI Owner.** None of the demo licenses covers only that user's CIs, so the CI Owner can't open them. That's correct, but it looks like a fault on stage.
 - **Khmer and the "change was undone" message.** Three such messages are still English in Khmer mode, by decision.
 - **Simulated errors.** If simulated errors are on in **Settings**, some saves fail and get undone on purpose. **Reset demo data** switches them off.
