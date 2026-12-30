@@ -43,6 +43,7 @@ import { markNotificationsRead } from "@/lib/api";
 import { fmtAgo } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { NAV_GROUPS, PAGES, type PageMeta } from "@/lib/nav";
+import { isInternalHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
 import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
@@ -173,7 +174,8 @@ function NotificationBell() {
                 type="button"
                 onClick={() => {
                   markRead(n.id);
-                  router.push(n.href);
+                  // Only ever to a page of this app, whatever the notification says.
+                  if (isInternalHref(n.href)) router.push(n.href);
                 }}
                 className="flex w-full gap-2.5 rounded-lg p-2 text-left hover:bg-muted focus-visible:outline-2"
               >

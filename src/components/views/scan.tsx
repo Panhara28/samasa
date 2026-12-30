@@ -6,6 +6,7 @@ import { CiPicker, Details, UserName } from "@/components/cmdb/controls";
 import { Resource } from "@/components/cmdb/states";
 import { StatusBadge } from "@/components/cmdb/status";
 import { Button } from "@/components/ui/button";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { sleep } from "@/lib/api";
 import { fmtAgo } from "@/lib/format";
@@ -13,6 +14,7 @@ import { fmtAgo } from "@/lib/format";
 /** Mobile-first page that a QR label opens. The camera is simulated. */
 export function ScanView() {
   const url = useUrlState();
+  const { canType } = usePermissions();
   const [scanning, setScanning] = useState(false);
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-sm flex-col gap-4 p-4">
@@ -26,13 +28,14 @@ export function ScanView() {
       <h1 className="text-xl font-semibold">Scan an asset</h1>
       <Resource keys={["cis", "ciTypes"]}>
         {(data) => {
-          const ci = data.cis.find((c) => c.id === url.get("ci"));
+          // Like the CI page: only CIs of types the role may view.
+          const ci = data.cis.find((c) => c.id === url.get("ci") && canType("view", c.typeId));
           const scan = async () => {
             url.set({ ci: null });
             setScanning(true);
             await sleep(1400);
             setScanning(false);
-            const list = data.cis.filter((c) => c.typeId === "server");
+            const list = data.cis.filter((c) => c.typeId === "server" && canType("view", c.typeId));
             if (list.length) url.set({ ci: list[Math.floor(Math.random() * list.length)].id });
           };
           return (
