@@ -58,7 +58,6 @@ export const SUBJECT_ICON: Record<Exclude<AuditSubject, "ci">, string> = {
   policy: "book-open",
 };
 
-/** Where to see what an event is about, or null once it is deleted. */
 /** The page each kind of audited thing is managed on. */
 export const SUBJECT_PAGE: Record<AuditSubject, string> = {
   ci: "/cis",
@@ -100,6 +99,7 @@ export function auditVisible(
   return !page?.cap || can(page.cap);
 }
 
+/** Where to see what an event is about, or null once it is deleted. */
 export function subjectHref(
   e: Pick<AuditEvent, "subject" | "subjectId" | "action">,
 ): string | null {
