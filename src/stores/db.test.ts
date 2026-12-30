@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
+import { usableStored } from "@/lib/stored-db";
 import { useDb } from "./db";
 
 // The store reads the browser's storage when it is created, so set up an in-memory one first.
@@ -42,6 +43,11 @@ describe("useDb loading what the browser stored", () => {
     expect(useDb.getState().db.users.map((u) => u.id)).toEqual(createSeed().users.map((u) => u.id));
     expect(useDb.getState().db.cis).toHaveLength(createSeed().cis.length);
     expect(useDb.getState().recovered).toBe(true);
+    // Clearing the flag (the app does it after the notice) saves the demo data over the broken copy.
+    useDb.setState({ recovered: false });
+    const saved = JSON.parse(memory.get("cmdb-demo-db")!).state;
+    expect(usableStored(saved)).toBe(true);
+    expect(saved.recovered).toBeUndefined();
   });
 
   it("starts from the demo data, quietly, when nothing is stored", async () => {

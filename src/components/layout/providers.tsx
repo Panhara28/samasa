@@ -14,12 +14,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const t = useT();
 
   useEffect(() => {
-    void Promise.all([useSession.persist.rehydrate(), useDb.persist.rehydrate()]).then(() => {
-      useSession.setState({ ready: true });
-      if (useDb.getState().recovered)
-        toast.warning("Your saved demo data couldn't be read, so the demo data was reset.");
-    });
+    void Promise.all([useSession.persist.rehydrate(), useDb.persist.rehydrate()]).then(() =>
+      useSession.setState({ ready: true }),
+    );
   }, []);
+  // The stored copy was broken and replaced: say so once (the id keeps a second load quiet), and
+  // clear the flag, which also saves the demo data over the broken copy.
+  const recovered = useDb((s) => s.recovered);
+  useEffect(() => {
+    if (!recovered) return;
+    toast.warning(t("Your saved demo data couldn't be read, so the demo data was reset."), {
+      id: "demo-data-recovered",
+    });
+    useDb.setState({ recovered: false });
+  }, [recovered, t]);
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);

@@ -23,7 +23,8 @@ describe("usableStored", () => {
   });
 
   it("refuses a copy missing a collection", () => {
-    const { cis: _cis, ...db } = createSeed();
+    const db: Partial<ReturnType<typeof createSeed>> = createSeed();
+    delete db.cis;
     expect(usableStored({ db })).toBe(false);
   });
 
