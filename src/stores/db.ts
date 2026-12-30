@@ -2,12 +2,15 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createEmpty } from "@/lib/mock/empty";
 import { createSeed } from "@/lib/mock/seed";
+import { usableStored } from "@/lib/stored-db";
 import type { CollectionKey, Database } from "@/types";
 
 export type LoadStatus = "loading" | "success" | "error";
 
 interface DbState {
   db: Database;
+  /** The stored copy couldn't be used, so this load started from the demo data. Not stored. */
+  recovered: boolean;
   reset: () => void;
   /** Replace everything with a first-day system for the setup journey. */
   startEmpty: () => void;
@@ -22,6 +25,7 @@ export const useDb = create<DbState>()(
   persist(
     (set) => ({
       db: createSeed(),
+      recovered: false,
       reset: () => set({ db: createSeed() }),
       startEmpty: () => set({ db: createEmpty() }),
     }),
@@ -32,6 +36,13 @@ export const useDb = create<DbState>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ db: s.db }),
       migrate: () => ({ db: createSeed() }),
+      // A stored copy that isn't a usable database would crash every page: start from the demo data.
+      merge: (persisted, current) =>
+        persisted === undefined || persisted === null
+          ? current
+          : usableStored(persisted)
+            ? { ...current, db: persisted.db }
+            : { ...current, recovered: true },
     },
   ),
 );

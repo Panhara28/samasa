@@ -2,7 +2,7 @@
 
 Whole-repository audit of `main` at `8a60058`, following `.claude/skills/security-audit`.
 
-**Status (2026-12-30):** the three MEDIUM findings are fixed: finding 1 in #39, finding 2 in #38 and finding 3 in #37. Self-approval of changes is blocked, by the user's decision. The LOW and INFO findings are still open.
+**Status (2026-12-30):** the three MEDIUM findings are fixed: finding 1 in #39, finding 2 in #38 and finding 3 in #37. Self-approval of changes is blocked, by the user's decision. Findings 5 and 6 are fixed in #41. Finding 8 is fixed for broken stored data (the unknown-user fallback is recorded in `docs/follow-ups.md`). The other LOW and INFO findings are still open.
 
 ## Summary
 
