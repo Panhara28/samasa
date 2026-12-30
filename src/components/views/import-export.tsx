@@ -288,7 +288,11 @@ function Importer({ data }: { data: Data }) {
                   label={humanize(f)}
                   required={REQUIRED.includes(f)}
                   error={REQUIRED.includes(f) && !map[f] ? "Pick a column" : undefined}
-                  hint={map[f] ? `First value: ${rows[0]?.[map[f]] || "(empty)"}` : "Not imported"}
+                  hint={
+                    map[f]
+                      ? `First value: ${(rows[0] && cell(rows[0], map[f])) || "(empty)"}`
+                      : "Not imported"
+                  }
                 >
                   {(id) => (
                     <SimpleSelect
