@@ -131,6 +131,19 @@ export const riskLabel = (score: number) => (score >= 70 ? "High" : score >= 40 
 export const cvssLabel = (score: number) =>
   score >= 9 ? "Critical" : score >= 7 ? "High" : score >= 4 ? "Medium" : "Low";
 
+/** Would this user be deciding (approving or rejecting) a pending change they asked for? */
+export function isOwnDecision(
+  change: Pick<Change, "state" | "requesterId">,
+  next: ChangeState,
+  userId: string,
+): boolean {
+  return (
+    change.state === "Pending" &&
+    (next === "Approved" || next === "Rejected") &&
+    change.requesterId === userId
+  );
+}
+
 /**
  * Why this change can't move to `next` by this user, or null when it can. A pending change is
  * approved or rejected by someone other than its requester; an approved one is then implemented.
@@ -141,7 +154,7 @@ export function changeStepRefusal(
   userId: string,
 ): string | null {
   if (change.state === "Pending" && (next === "Approved" || next === "Rejected"))
-    return change.requesterId === userId
+    return isOwnDecision(change, next, userId)
       ? "You can't approve or reject your own change. Another approver has to decide."
       : null;
   if (change.state === "Approved" && next === "Implemented") return null;

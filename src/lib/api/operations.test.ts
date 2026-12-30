@@ -3,9 +3,10 @@ import { completeness } from "@/lib/domain";
 import { createSeed } from "@/lib/mock/seed";
 import { useDb } from "@/stores/db";
 import { useSession } from "@/stores/session";
-import type { CIType, Problem } from "@/types";
+import type { CIType, Change, Problem } from "@/types";
 import { getDb } from "./client";
 import {
+  changesApi,
   decideChange,
   deleteCiType,
   finishScan,
@@ -574,5 +575,83 @@ describe("decideChange", () => {
       approverId: "U-02",
       decisionNote: "ok",
     });
+  });
+});
+
+describe("changesApi", () => {
+  const draft = (over: Partial<Change> = {}): Change => ({
+    ...getDb().changes[0],
+    id: "CHG-NEW",
+    state: "Pending",
+    requesterId: "U-02",
+    approverId: null,
+    decisionNote: null,
+    ...over,
+  });
+
+  it("creates a pending change asked for by its creator", async () => {
+    useSession.setState({ userId: "U-02" });
+    await changesApi.create(draft());
+    expect(getDb().changes.find((c) => c.id === "CHG-NEW")?.state).toBe("Pending");
+  });
+
+  it.each([
+    ["already approved", { state: "Approved" as const }],
+    ["asked for by someone else", { requesterId: "U-04" }],
+    ["with an approver", { approverId: "U-02" }],
+  ])("refuses creating a change %s", async (_, over) => {
+    useSession.setState({ userId: "U-02" });
+    await expect(changesApi.create(draft(over))).rejects.toMatchObject({ status: 403 });
+    expect(getDb().changes.some((c) => c.id === "CHG-NEW")).toBe(false);
+  });
+
+  it("refuses an edit that sets the decision, so self-approval can't go around decideChange", async () => {
+    const c = getDb().changes.find((x) => x.state === "Pending")!;
+    useSession.setState({ userId: c.requesterId === "U-02" ? "U-02" : "U-01" });
+    const me = getDb().users.find((u) => u.id === useSession.getState().userId)!;
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        changes: s.db.changes.map((x) => (x.id === c.id ? { ...x, requesterId: me.id } : x)),
+      },
+    }));
+    const before = getDb().changes;
+    await expect(
+      changesApi.update(c.id, { state: "Approved", approverId: me.id }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(getDb().changes).toEqual(before);
+    // Other fields stay editable.
+    await changesApi.update(c.id, { title: "Renamed" });
+    expect(getDb().changes.find((x) => x.id === c.id)?.title).toBe("Renamed");
+  });
+});
+
+describe("decideChange status codes", () => {
+  it("answers a requester's impossible step with a conflict, not a permission refusal", async () => {
+    const c = getDb().changes.find((x) => x.state === "Pending")!;
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        changes: s.db.changes.map((x) =>
+          x.id === c.id ? { ...x, state: "Rejected" as const, requesterId: "U-02" } : x,
+        ),
+      },
+    }));
+    useSession.setState({ userId: "U-02" });
+    await expect(decideChange(c.id, "Approved", null)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("hides a change in another tenant", async () => {
+    const c = getDb().changes.find((x) => x.state === "Pending" && x.tenantId !== "T-1")!;
+    useSession.setState({ userId: "U-01" });
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        users: s.db.users.map((u) =>
+          u.id === "U-01" ? { ...u, allTenants: false, tenantIds: ["T-1"] } : u,
+        ),
+      },
+    }));
+    await expect(decideChange(c.id, "Approved", null)).rejects.toMatchObject({ status: 404 });
   });
 });
