@@ -572,3 +572,15 @@ describe("resolveDrift", () => {
     await expect(resolveDrift(d, "Accepted")).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe("resolveDrift without a baseline", () => {
+  it("refuses accepting drift whose baseline is gone, and leaves the drift open", async () => {
+    const d = getDb().drift.find((x) => x.id === "DRF-01")!;
+    useDb.setState((s) => ({
+      db: { ...s.db, baselines: s.db.baselines.filter((b) => b.id !== d.baselineId) },
+    }));
+    useSession.setState({ userId: "U-02" });
+    await expect(resolveDrift(d, "Accepted")).rejects.toMatchObject({ status: 404 });
+    expect(getDb().drift.find((x) => x.id === d.id)?.status).toBe("Open");
+  });
+});

@@ -213,6 +213,9 @@ export async function resolveDrift(
   await mutate((db) => {
     const drift = checkDrift(db, input.id, action);
     const baseline = db.baselines.find((b) => b.id === drift.baselineId);
+    // Accepting writes into the baseline, so it has to be there.
+    if (action === "Accepted" && !baseline)
+      throw new ApiError("That drift's baseline no longer exists.", 404);
     const approvedBy = actorIn(db).user.id;
     return {
       drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
