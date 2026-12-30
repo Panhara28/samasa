@@ -255,14 +255,15 @@ export async function mergeConflict(
   conflict: ReconciliationConflict,
   picks: Record<string, "left" | "right">,
 ): Promise<void> {
-  // Check first, so a refused merge doesn't change the CI; updateCi records the CI change.
-  openConflict(getDb(), conflict.id);
+  // Check first, so a refused merge doesn't change the CI; updateCi records the CI change. The CI
+  // and the values come from the stored conflict, not from what the caller passed in.
+  const stored = openConflict(getDb(), conflict.id);
   const changes: Partial<CI> = {};
-  for (const f of conflict.fields) {
+  for (const f of stored.fields) {
     if (picks[f.field] !== "right") continue;
     Object.assign(changes, { [f.field]: f.right });
   }
-  if (Object.keys(changes).length) await updateCi(conflict.ciId, changes);
+  if (Object.keys(changes).length) await updateCi(stored.ciId, changes);
   await mutate((db) => {
     openConflict(db, conflict.id);
     return {

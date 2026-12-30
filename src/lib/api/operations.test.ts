@@ -791,3 +791,24 @@ describe("notificationsApi", () => {
     expect(getDb().notifications.some((x) => x.id === "NTF-Y")).toBe(true);
   });
 });
+
+describe("mergeConflict uses the stored conflict", () => {
+  it("ignores a CI and values the caller made up", async () => {
+    useSession.setState({ userId: "U-01" });
+    const c = getDb().conflicts.find((x) => x.status === "Open" && x.fields.length)!;
+    const other = getDb().cis.find((x) => x.id !== c.ciId && x.tenantId === c.tenantId)!;
+    const forged = {
+      ...c,
+      ciId: other.id,
+      fields: c.fields.map((f) => ({ ...f, right: "forged" })),
+    };
+    await mergeConflict(
+      forged,
+      Object.fromEntries(c.fields.map((f) => [f.field, "right" as const])),
+    );
+    expect(getDb().cis.find((x) => x.id === other.id)).toEqual(other);
+    const merged = getDb().cis.find((x) => x.id === c.ciId)!;
+    expect(JSON.stringify(merged)).not.toContain('"forged"');
+    expect(getDb().conflicts.find((x) => x.id === c.id)?.status).toBe("Merged");
+  });
+});
