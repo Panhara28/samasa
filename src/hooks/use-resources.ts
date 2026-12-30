@@ -4,8 +4,10 @@ import { useShallow } from "zustand/react/shallow";
 import { loadCollection } from "@/lib/api";
 import { useDb, useLoadStatus, type LoadStatus } from "@/stores/db";
 import { useSession } from "@/stores/session";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useTenant } from "@/hooks/use-tenant";
-import type { CollectionKey, Database, User } from "@/types";
+import { auditVisible } from "@/lib/audit";
+import type { AuditEvent, CollectionKey, Database, User } from "@/types";
 
 /** Keep the rows the user's tenant view shows; rows without a tenantId are shared by everyone. */
 function scope<T>(rows: T[], shows: (tenantId: string | undefined) => boolean): T[] {
@@ -17,6 +19,7 @@ export function useResources<K extends CollectionKey>(
 ): { status: LoadStatus; data: Pick<Database, K>; retry: () => void } {
   const ready = useSession((s) => s.ready);
   const { shows, seesUser } = useTenant();
+  const { can } = usePermissions();
   const raw = useDb(useShallow((s) => keys.map((k) => s.db[k]) as unknown[]));
   const statuses = useLoadStatus(useShallow((s) => keys.map((k) => s.status[k])));
   const missing = keys.filter((_, i) => statuses[i] === undefined).join(",");
@@ -31,10 +34,15 @@ export function useResources<K extends CollectionKey>(
     return Object.fromEntries(
       names.map((k, i) => [
         k,
-        k === "users" ? (raw[i] as User[]).filter(seesUser) : scope(raw[i] as unknown[], shows),
+        k === "users"
+          ? (raw[i] as User[]).filter(seesUser)
+          : k === "audit"
+            ? // Entries about pages the role can't open (admin settings) are not shown either.
+              scope(raw[i] as AuditEvent[], shows).filter((e) => auditVisible(e, can))
+            : scope(raw[i] as unknown[], shows),
       ]),
     ) as unknown as Pick<Database, K>;
-  }, [raw, keyList, shows, seesUser]);
+  }, [raw, keyList, shows, seesUser, can]);
 
   const status: LoadStatus = statuses.includes("error")
     ? "error"

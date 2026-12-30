@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_SUBJECTS } from "@/types";
+import { PAGES } from "@/lib/nav";
+import { AUDIT_SUBJECTS, type Capability } from "@/types";
 import {
   auditChange,
   auditValue,
+  auditVisible,
   rowEvents,
   rowName,
   rowTenant,
   SUBJECT_ICON,
   SUBJECT_LABEL,
+  SUBJECT_PAGE,
   subjectHref,
 } from "./audit";
 
@@ -156,4 +159,46 @@ describe("rowName and rowTenant", () => {
     expect(rowTenant(user(true, []), "user")).toBeUndefined();
     expect(rowTenant({ id: "ROLE-1" }, "role")).toBeUndefined();
   });
+});
+
+describe("auditVisible", () => {
+  const only =
+    (...caps: Capability[]) =>
+    (c: Capability) =>
+      caps.includes(c);
+
+  it("names a real page for every kind, the one its link goes to", () => {
+    const pages = new Set(Object.values(PAGES).map((p) => p.href));
+    for (const subject of AUDIT_SUBJECTS) {
+      expect(pages.has(SUBJECT_PAGE[subject])).toBe(true);
+      const href = subjectHref({ subject, subjectId: "X-1", action: "update" });
+      expect(href === SUBJECT_PAGE[subject] || href?.startsWith(SUBJECT_PAGE[subject])).toBe(true);
+    }
+  });
+
+  it.each([
+    "integration",
+    "apiKey",
+    "credential",
+    "user",
+    "role",
+    "backup",
+    "tenant",
+    "haNode",
+  ] as const)("keeps %s entries, about admin settings, to admins", (subject) => {
+    expect(auditVisible({ subject }, only())).toBe(false);
+    expect(auditVisible({ subject }, only("admin"))).toBe(true);
+  });
+
+  it.each(["scan", "precedence"] as const)("keeps %s entries to discovery roles", (subject) => {
+    expect(auditVisible({ subject }, only("admin"))).toBe(false);
+    expect(auditVisible({ subject }, only("discovery"))).toBe(true);
+  });
+
+  it.each(["ci", "incident", "change", "license", "workflow", "policy"] as const)(
+    "shows %s entries to any role",
+    (subject) => {
+      expect(auditVisible({ subject }, only())).toBe(true);
+    },
+  );
 });

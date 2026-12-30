@@ -17,15 +17,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { downloadCsv } from "@/lib/export";
 import { fmtDate, fmtDateTime, humanize } from "@/lib/format";
-import { SUBJECT_LABEL } from "@/lib/audit";
+import { SUBJECT_LABEL, auditVisible } from "@/lib/audit";
 import { AUDIT_ACTIONS, AUDIT_SUBJECTS, type AuditEvent, type Database } from "@/types";
 
 const KEYS = ["audit", "users", "cis", "ciTypes"] as const;
 function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
+  const { can } = usePermissions();
   const url = useUrlState();
   const [open, setOpen] = useState<AuditEvent | null>(null);
   const [limit, setLimit] = useState(40);
@@ -120,7 +122,10 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
       />
       <FacetFilter
         label="Kind"
-        options={AUDIT_SUBJECTS.map((k) => ({ value: k, label: SUBJECT_LABEL[k] }))}
+        options={AUDIT_SUBJECTS.filter((k) => auditVisible({ subject: k }, can)).map((k) => ({
+          value: k,
+          label: SUBJECT_LABEL[k],
+        }))}
         selected={url.list("kind")}
         onChange={(v) => url.set({ kind: v.join(",") })}
       />
