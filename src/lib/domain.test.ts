@@ -3,6 +3,7 @@ import { createSeed } from "@/lib/mock/seed";
 import type { CI, CIType, Relationship } from "@/types";
 import {
   analyseImpact,
+  changeStepRefusal,
   completeness,
   cvssLabel,
   isStale,
@@ -156,4 +157,29 @@ describe("labels", () => {
     [4, "Medium"],
     [3.9, "Low"],
   ])("cvssLabel(%f) = %s", (score, label) => expect(cvssLabel(score)).toBe(label));
+});
+
+describe("changeStepRefusal", () => {
+  const pending = { state: "Pending" as const, requesterId: "U-04" };
+  it("lets someone else approve or reject a pending change", () => {
+    expect(changeStepRefusal(pending, "Approved", "U-02")).toBeNull();
+    expect(changeStepRefusal(pending, "Rejected", "U-02")).toBeNull();
+  });
+  it("refuses the requester deciding their own change", () => {
+    expect(changeStepRefusal(pending, "Approved", "U-04")).toMatch(/your own change/);
+    expect(changeStepRefusal(pending, "Rejected", "U-04")).toMatch(/your own change/);
+  });
+  it("lets an approved change be implemented, by anyone allowed, the requester included", () => {
+    expect(changeStepRefusal({ ...pending, state: "Approved" }, "Implemented", "U-04")).toBeNull();
+  });
+  it.each([
+    ["Rejected", "Approved"],
+    ["Approved", "Rejected"],
+    ["Approved", "Pending"],
+    ["Pending", "Implemented"],
+    ["Implemented", "Approved"],
+    ["Pending", "Pending"],
+  ] as const)("refuses %s -> %s", (from, to) => {
+    expect(changeStepRefusal({ ...pending, state: from }, to, "U-02")).toMatch(/can't become/);
+  });
 });

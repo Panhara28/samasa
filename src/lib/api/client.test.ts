@@ -471,8 +471,11 @@ describe("rollback when writes overlap (replay)", () => {
 
     it("drops a change approval that only a failed capability grant allowed", async () => {
       const { decideChange } = await import("./operations");
-      const change = getDb().changes[0];
-      signInAs("helpdesk", (r) => ({ capabilities: { ...r.capabilities, approve: false } }));
+      const me = signInAs("helpdesk", (r) => ({
+        capabilities: { ...r.capabilities, approve: false },
+      }));
+      // A pending change someone else asked for, so only the capability decides.
+      const change = getDb().changes.find((c) => c.state === "Pending" && c.requesterId !== me.id)!;
       await overlapping(
         [
           true,
