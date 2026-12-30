@@ -6,6 +6,7 @@ import { useSession } from "@/stores/session";
 import type { CIType, Problem } from "@/types";
 import { getDb } from "./client";
 import {
+  decideChange,
   deleteCiType,
   finishScan,
   linkIncidentToProblem,
@@ -514,5 +515,64 @@ describe("audit entries beyond CIs", () => {
       status: 403,
     });
     expect(getDb().audit).toEqual(before);
+  });
+});
+
+describe("decideChange", () => {
+  const pendingBy = (notUser: string) =>
+    getDb().changes.find((c) => c.state === "Pending" && c.requesterId !== notUser)!;
+
+  it("approves a pending change, names the approver, and records the decision", async () => {
+    useSession.setState({ userId: "U-02" }); // CMDB Manager
+    const c = pendingBy("U-02");
+    const n0 = getDb().audit.length;
+    await decideChange(c.id, "Approved", "Looks safe");
+    expect(getDb().changes.find((x) => x.id === c.id)).toMatchObject({
+      state: "Approved",
+      approverId: "U-02",
+      decisionNote: "Looks safe",
+    });
+    expect(getDb().audit.slice(0, getDb().audit.length - n0)).toEqual([
+      expect.objectContaining({
+        subject: "change",
+        subjectId: c.id,
+        field: "state",
+        oldValue: "Pending",
+        newValue: "Approved",
+        userId: "U-02",
+        tenantId: c.tenantId,
+      }),
+    ]);
+  });
+
+  it("refuses the requester deciding their own change, and saves nothing", async () => {
+    const c = getDb().changes.find((x) => x.state === "Pending")!;
+    useDb.setState((s) => ({
+      db: {
+        ...s.db,
+        changes: s.db.changes.map((x) => (x.id === c.id ? { ...x, requesterId: "U-02" } : x)),
+      },
+    }));
+    useSession.setState({ userId: "U-02" });
+    const before = getDb();
+    await expect(decideChange(c.id, "Approved", null)).rejects.toMatchObject({ status: 403 });
+    expect(getDb().changes).toEqual(before.changes);
+    expect(getDb().audit).toEqual(before.audit);
+  });
+
+  it("refuses re-deciding a change and keeps the approver when it is implemented", async () => {
+    useSession.setState({ userId: "U-02" });
+    const c = pendingBy("U-02");
+    await decideChange(c.id, "Rejected", "Too risky");
+    await expect(decideChange(c.id, "Approved", null)).rejects.toMatchObject({ status: 409 });
+    const d = pendingBy("U-02");
+    await decideChange(d.id, "Approved", "ok");
+    useSession.setState({ userId: "U-01" });
+    await decideChange(d.id, "Implemented", null);
+    expect(getDb().changes.find((x) => x.id === d.id)).toMatchObject({
+      state: "Implemented",
+      approverId: "U-02",
+      decisionNote: "ok",
+    });
   });
 });
