@@ -227,7 +227,8 @@ export function GuideView() {
   const [q, setQ] = useState("");
   if (!ready) return <LoadingState variant="cards" />;
   const key = url.get("m", "basics");
-  const g = key in GUIDE_MAP ? GUIDE_MAP[key as GuideKey] : GUIDES[0];
+  // Only the guides themselves: a link like ?m=constructor falls back to the first guide.
+  const g = Object.hasOwn(GUIDE_MAP, key) ? GUIDE_MAP[key as GuideKey] : GUIDES[0];
   const term = q.trim().toLowerCase();
   const hits = GUIDES.filter(
     (x) =>

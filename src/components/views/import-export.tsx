@@ -27,6 +27,7 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
 import { createCis, sleep, type CiInput } from "@/lib/api";
 import { downloadFile, unguard } from "@/lib/export";
+import { cell, fileRefusal, MAX_ROWS, type RawRow } from "@/lib/import-file";
 import { importSample } from "@/lib/import-sample";
 import { humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -36,7 +37,6 @@ import { exportCis } from "./ci-explorer";
 
 const KEYS = ["cis", "ciTypes", "users"] as const;
 type Data = Pick<Database, (typeof KEYS)[number]>;
-type RawRow = Record<string, string>;
 const FIELDS = ["name", "type", "status", "environment", "owner", "location", "ipAddress"] as const;
 type Field = (typeof FIELDS)[number];
 const REQUIRED: readonly Field[] = ["name", "type"];
@@ -49,7 +49,6 @@ const HINTS: Record<Field, RegExp> = {
   location: /loc|site/i,
   ipAddress: /ip/i,
 };
-const MAX_ROWS = 2000;
 
 interface Checked {
   row: number;
@@ -88,10 +87,13 @@ function Importer({ data }: { data: Data }) {
     setStep(1);
   };
   const read = async (file: File) => {
+    const refusal = fileRefusal(file);
+    if (refusal) return void toast.error(refusal);
     try {
+      // Parse one row past the limit, enough to warn that the rest is ignored.
       if (/\.(xlsx|xls)$/i.test(file.name)) {
         const XLSX = await import("xlsx");
-        const book = XLSX.read(await file.arrayBuffer());
+        const book = XLSX.read(await file.arrayBuffer(), { sheetRows: MAX_ROWS + 2 });
         accept(
           XLSX.utils
             .sheet_to_json<Record<string, unknown>>(book.Sheets[book.SheetNames[0]], {
@@ -101,12 +103,15 @@ function Importer({ data }: { data: Data }) {
             .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)]))),
           file.name,
         );
-      } else if (/\.csv$/i.test(file.name))
+      } else
         accept(
-          Papa.parse<RawRow>(await file.text(), { header: true, skipEmptyLines: "greedy" }).data,
+          Papa.parse<RawRow>(await file.text(), {
+            header: true,
+            skipEmptyLines: "greedy",
+            preview: MAX_ROWS + 1,
+          }).data,
           file.name,
         );
-      else toast.error("Use a .csv, .xlsx or .xls file.");
     } catch {
       toast.error("Could not read that file", {
         description: "Check that it opens in a spreadsheet app, then try again.",
@@ -119,7 +124,7 @@ function Importer({ data }: { data: Data }) {
     return rows.map((raw, i) => {
       const values = Object.fromEntries(
         // A value our export guarded with a leading ' comes back as it was.
-        FIELDS.map((f) => [f, map[f] ? unguard((raw[map[f]] ?? "").trim()) : ""]),
+        FIELDS.map((f) => [f, unguard(cell(raw, map[f]).trim())]),
       ) as Record<Field, string>;
       const errors: Checked["errors"] = {};
       const type = data.ciTypes.find((t) =>
