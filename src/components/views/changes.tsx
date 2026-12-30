@@ -281,7 +281,9 @@ function ChangeSheet({
   data: Data;
   onClose: () => void;
 }) {
-  const { can } = usePermissions();
+  const { can, user } = usePermissions();
+  // Someone else has to decide: the requester sees why instead of the buttons.
+  const own = change.requesterId === user.id;
   const [note, setNote] = useState("");
   const result = useMemo(
     () => ({
@@ -347,7 +349,11 @@ function ChangeSheet({
         </div>
         {change.state === "Pending" && (
           <SheetFooter className="border-t">
-            {can("approve") ? (
+            {can("approve") && own ? (
+              <p className="text-muted-foreground">
+                You requested this change, so another CMDB Manager or Admin has to decide.
+              </p>
+            ) : can("approve") ? (
               <>
                 <Textarea
                   aria-label="Decision note"

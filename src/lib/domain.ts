@@ -1,6 +1,14 @@
 import { differenceInDays } from "date-fns";
 import { humanize } from "@/lib/format";
-import type { BusinessService, CI, CIType, Relationship, RelationType } from "@/types";
+import type {
+  BusinessService,
+  CI,
+  CIType,
+  Relationship,
+  RelationType,
+  Change,
+  ChangeState,
+} from "@/types";
 
 /** The name people gave a field. Custom fields have generated keys, which mean nothing on screen. */
 export const fieldLabel = (key: string, types: CIType[]): string =>
@@ -122,3 +130,33 @@ export function analyseImpact(
 export const riskLabel = (score: number) => (score >= 70 ? "High" : score >= 40 ? "Medium" : "Low");
 export const cvssLabel = (score: number) =>
   score >= 9 ? "Critical" : score >= 7 ? "High" : score >= 4 ? "Medium" : "Low";
+
+/** Would this user be deciding (approving or rejecting) a pending change they asked for? */
+export function isOwnDecision(
+  change: Pick<Change, "state" | "requesterId">,
+  next: ChangeState,
+  userId: string,
+): boolean {
+  return (
+    change.state === "Pending" &&
+    (next === "Approved" || next === "Rejected") &&
+    change.requesterId === userId
+  );
+}
+
+/**
+ * Why this change can't move to `next` by this user, or null when it can. A pending change is
+ * approved or rejected by someone other than its requester; an approved one is then implemented.
+ */
+export function changeStepRefusal(
+  change: Pick<Change, "state" | "requesterId">,
+  next: ChangeState,
+  userId: string,
+): string | null {
+  if (change.state === "Pending" && (next === "Approved" || next === "Rejected"))
+    return isOwnDecision(change, next, userId)
+      ? "You can't approve or reject your own change. Another approver has to decide."
+      : null;
+  if (change.state === "Approved" && next === "Implemented") return null;
+  return `A change that is ${change.state.toLowerCase()} can't become ${next.toLowerCase()}.`;
+}
