@@ -1,4 +1,5 @@
-import type { AuditEvent, AuditSubject } from "@/types";
+import { PAGES } from "@/lib/nav";
+import type { AuditEvent, AuditSubject, Capability } from "@/types";
 
 /** How each kind of audited thing is named on screen. */
 export const SUBJECT_LABEL: Record<AuditSubject, string> = {
@@ -58,6 +59,47 @@ export const SUBJECT_ICON: Record<Exclude<AuditSubject, "ci">, string> = {
 };
 
 /** Where to see what an event is about, or null once it is deleted. */
+/** The page each kind of audited thing is managed on. */
+export const SUBJECT_PAGE: Record<AuditSubject, string> = {
+  ci: "/cis",
+  ciType: "/ci-types",
+  workflow: "/workflows",
+  problem: "/problems",
+  haNode: "/health",
+  incident: "/incidents",
+  change: "/changes",
+  service: "/services",
+  scan: "/discovery",
+  precedence: "/reconciliation",
+  license: "/licenses",
+  baseline: "/baselines",
+  vulnerability: "/vulnerabilities",
+  integration: "/integrations",
+  apiKey: "/integrations",
+  approval: "/workflows",
+  backup: "/backup",
+  tenant: "/tenants",
+  credential: "/security",
+  user: "/users",
+  role: "/users",
+  objective: "/governance",
+  auditSlot: "/governance",
+  training: "/governance",
+  policy: "/governance",
+};
+
+/**
+ * May someone see this entry? Only if their role can open the page its subject is managed on, so
+ * changes to admin settings (integrations, credentials, users and roles, backups) stay with admins.
+ */
+export function auditVisible(
+  e: Pick<AuditEvent, "subject">,
+  can: (capability: Capability) => boolean,
+): boolean {
+  const page = Object.values(PAGES).find((p) => p.href === SUBJECT_PAGE[e.subject]);
+  return !page?.cap || can(page.cap);
+}
+
 export function subjectHref(
   e: Pick<AuditEvent, "subject" | "subjectId" | "action">,
 ): string | null {

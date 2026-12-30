@@ -467,7 +467,7 @@ export const GUIDES: Guide[] = [
     href: "/audit",
     group: "Configuration",
     summary:
-      "A permanent record of every change to your CIs and to the records and settings around them, such as tickets, workflows, users and roles: who changed what, when, and the value before and after. Secrets are never shown, only that they changed.",
+      "A permanent record of every change to your CIs and to the records and settings around them, such as tickets, workflows, users and roles: who changed what, when, and the value before and after. Secrets are never shown, only that they changed. You see changes in your own tenants, and changes to admin settings such as integrations, credentials, users and roles only if your role can open those settings.",
     who: "Everyone can view. Nobody can edit it.",
     terms: [["Audit event", "One recorded action. Saving three fields creates three events."]],
     steps: [
