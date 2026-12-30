@@ -174,25 +174,28 @@ function Baselines({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
                       <TableCell className="text-right">
                         {d.event && canCi("edit", ci) ? (
                           <span className="inline-flex gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                d.event &&
-                                void runAction(
-                                  () =>
-                                    resolveDrift(
-                                      d.event as NonNullable<typeof d.event>,
-                                      "Accepted",
-                                    ),
-                                  "Baseline updated",
-                                  fieldLabel(d.k, data.ciTypes),
-                                )
-                              }
-                            >
-                              <Check />
-                              Accept
-                            </Button>
+                            {/* Accepting changes the approved baseline, so it needs approve. */}
+                            {can("approve") && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  d.event &&
+                                  void runAction(
+                                    () =>
+                                      resolveDrift(
+                                        d.event as NonNullable<typeof d.event>,
+                                        "Accepted",
+                                      ),
+                                    "Baseline updated",
+                                    fieldLabel(d.k, data.ciTypes),
+                                  )
+                                }
+                              >
+                                <Check />
+                                Accept
+                              </Button>
+                            )}
                             <ConfirmButton
                               size="sm"
                               variant="outline"

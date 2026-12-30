@@ -1,11 +1,12 @@
 import { canUseTenant } from "@/lib/tenancy";
-import { completeness } from "@/lib/domain";
+import { changeStepRefusal, completeness, isOwnDecision } from "@/lib/domain";
 import { canManageCiTypes, canOnCi, hasCapability, type Actor, canOnLicense } from "@/lib/rbac";
 import type {
   BusinessService,
   Capability,
   CI,
   CIType,
+  Change,
   ChangeState,
   Database,
   DiscoveredDevice,
@@ -46,7 +47,31 @@ export const ciTypesApi = resource(
 );
 export const incidentsApi = resource("incidents", cap("tickets", "incidents"), "incident");
 export const problemsApi = resource("problems", cap("tickets", "problems"), "problem");
-export const changesApi = resource("changes", cap("tickets", "changes"), "change");
+/** The decision fields: only decideChange sets them, so its rules can't be sidestepped. */
+const DECISION = ["state", "requesterId", "approverId", "decisionNote"] as const;
+export const changesApi = resource(
+  "changes",
+  {
+    ...cap("tickets", "changes"),
+    // A new change starts pending, asked for by its creator; an edit leaves the decision alone.
+    allowRow: (a, _db, before, after) => {
+      const b = before as Change | undefined;
+      const n = after as Change | undefined;
+      if (!n) return true;
+      if (!b)
+        return (
+          n.state === "Pending" &&
+          n.requesterId === a.user.id &&
+          n.approverId === null &&
+          n.decisionNote === null
+        );
+      return DECISION.every((k) => b[k] === n[k]);
+    },
+    rowRefusal:
+      "A new change starts pending and asked for by you, and its decision is made by approving or rejecting it.",
+  },
+  "change",
+);
 export const servicesApi = resource(
   "services",
   {
@@ -133,10 +158,36 @@ export async function decideChange(
     const actor = actorIn(db);
     if (!actor.role.capabilities.approve)
       throw new ApiError(`The ${actor.role.name} role cannot approve changes.`, 403);
+    const change = db.changes.find((c) => c.id === id);
+    if (!change || !canUseTenant(actor.user, change.tenantId))
+      throw new ApiError("That change no longer exists.", 404);
+    const refusal = changeStepRefusal(change, state, actor.user.id);
+    // Deciding your own change is a permission refusal; any other wrong step is a state conflict.
+    if (refusal)
+      throw new ApiError(refusal, isOwnDecision(change, state, actor.user.id) ? 403 : 409);
+    // The decision names its approver; implementing it later keeps that name.
+    const decided = state !== "Implemented";
     return {
       changes: db.changes.map((c) =>
-        c.id === id ? { ...c, state, decisionNote: note, approverId: actor.user.id } : c,
+        c.id === id
+          ? {
+              ...c,
+              state,
+              ...(decided ? { decisionNote: note, approverId: actor.user.id } : {}),
+            }
+          : c,
       ),
+      audit: [
+        auditEvent(
+          "change",
+          { id: change.id, name: change.title, tenantId: change.tenantId },
+          "update",
+          "state",
+          change.state,
+          state,
+        ),
+        ...db.audit,
+      ],
     };
   });
 }
@@ -178,28 +229,69 @@ export const ignoreConflict = (id: string) =>
     conflicts: db.conflicts.map((c) => (c.id === id ? { ...c, status: "Ignored" } : c)),
   }));
 
-/** Accept: the baseline takes the current value. Revert: the CI goes back to the baseline value. */
+/** May the actor settle this drift this way? Throws the refusal the server would give. */
+function checkDrift(db: Database, id: string, action: "Accepted" | "Reverted"): DriftEvent {
+  const drift = db.drift.find((d) => d.id === id);
+  if (!drift) throw new ApiError("That drift no longer exists.", 404);
+  if (drift.status !== "Open")
+    throw new ApiError(`That drift was already ${drift.status.toLowerCase()}.`, 409);
+  const ci = db.cis.find((c) => c.id === drift.ciId);
+  const actor = actorIn(db);
+  // Both change the CI's record; accepting also changes the approved baseline, so it needs approve.
+  if (!ci || !canOnCi(actor, "edit", ci.typeId, ci))
+    throw new ApiError(`The ${actor.role.name} role cannot change this CI.`, 403);
+  if (action === "Accepted" && !hasCapability(actor, "approve"))
+    throw new ApiError(`The ${actor.role.name} role cannot change approved baselines.`, 403);
+  return drift;
+}
+
+/**
+ * Accept: the baseline takes the current value, approved by whoever accepts. Revert: the CI goes back
+ * to the baseline value. Both are checked inside the write and recorded in the audit trail.
+ */
 export async function resolveDrift(
-  drift: DriftEvent,
+  input: DriftEvent,
   action: "Accepted" | "Reverted",
 ): Promise<void> {
   if (action === "Reverted") {
+    // Check first, so a refused revert doesn't change the CI; updateCi records the CI change.
+    const drift = checkDrift(getDb(), input.id, action);
     const ci = getDb().cis.find((c) => c.id === drift.ciId);
     const value =
       typeof ci?.attributes[drift.field] === "number" ? Number(drift.expected) : drift.expected;
     await updateCi(drift.ciId, { attributes: { [drift.field]: value } });
   }
-  await mutate((db) => ({
-    drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
-    baselines:
-      action === "Accepted"
-        ? db.baselines.map((b) =>
-            b.id === drift.baselineId
-              ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual } }
-              : b,
-          )
-        : db.baselines,
-  }));
+  await mutate((db) => {
+    const drift = checkDrift(db, input.id, action);
+    const baseline = db.baselines.find((b) => b.id === drift.baselineId);
+    // Accepting writes into the baseline, so it has to be there.
+    if (action === "Accepted" && !baseline)
+      throw new ApiError("That drift's baseline no longer exists.", 404);
+    const approvedBy = actorIn(db).user.id;
+    return {
+      drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
+      ...(action === "Accepted" && baseline
+        ? {
+            baselines: db.baselines.map((b) =>
+              b.id === baseline.id
+                ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual }, approvedBy }
+                : b,
+            ),
+            audit: [
+              auditEvent(
+                "baseline",
+                baseline,
+                "update",
+                drift.field,
+                baseline.snapshot[drift.field] ?? drift.expected,
+                drift.actual,
+              ),
+              ...db.audit,
+            ],
+          }
+        : {}),
+    };
+  });
 }
 
 /**
