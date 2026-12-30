@@ -21,7 +21,7 @@ The Claude Code setup is complete: the secret is set, `main` is protected with t
 
 ### Standing rule
 
-**Never approve workflow runs on fork PRs.** A fork PR brings its own copy of the workflows, so an approved run could report a fake pass. To accept outside work, read it, close the fork PR, and push the work to a branch in this repo with a new commit on top.
+**Never approve workflow runs on fork PRs.** A fork PR brings its own copy of the workflows, so an approved run could report a fake pass. To accept outside work, read it, close the fork PR, and push the work to a branch in this repo with a new commit on top. The same goes for `@claude`: it refuses fork PRs, and only runs for issues and comments written by the owner, members or collaborators (`.github/workflows/claude.yml`).
 
 ## Later
 
