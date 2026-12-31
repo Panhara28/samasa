@@ -2,6 +2,7 @@
 import { ThemeProvider } from "next-themes";
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { SignInGate } from "@/components/layout/sign-in-gate";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { onWritesUndone } from "@/lib/api";
@@ -50,7 +51,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
-      <TooltipProvider>{children}</TooltipProvider>
+      <TooltipProvider>
+        <SignInGate>{children}</SignInGate>
+      </TooltipProvider>
       <Toaster position="bottom-right" closeButton />
     </ThemeProvider>
   );
