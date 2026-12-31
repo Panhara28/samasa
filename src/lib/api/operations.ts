@@ -1,3 +1,4 @@
+import { isInternalHref } from "@/lib/links";
 import { canUseTenant } from "@/lib/tenancy";
 import { changeStepRefusal, completeness, isOwnDecision } from "@/lib/domain";
 import { canManageCiTypes, canOnCi, hasCapability, type Actor, canOnLicense } from "@/lib/rbac";
@@ -17,6 +18,7 @@ import type {
   ScanRun,
   License,
   HaNode,
+  Notification,
 } from "@/types";
 import { auditEvent, auditRow, updateCi } from "./cis";
 import { auditChange } from "@/lib/audit";
@@ -108,7 +110,13 @@ export const vulnerabilitiesApi = resource(
 );
 export const integrationsApi = resource("integrations", ADMIN("integrations"), "integration");
 export const apiKeysApi = resource("apiKeys", ADMIN("API keys"), "apiKey");
-export const notificationsApi = resource("notifications"); // any role; the tenant check still applies
+// Any role (the tenant check still applies), but a notification only links inside the app.
+export const notificationsApi = resource("notifications", {
+  allow: () => true,
+  what: "notifications",
+  allowRow: (_a, _db, _before, after) => !after || isInternalHref((after as Notification).href),
+  rowRefusal: "A notification can only link to a page in this app.",
+});
 export const workflowsApi = resource(
   "workflows",
   {
@@ -192,42 +200,84 @@ export async function decideChange(
   });
 }
 
+/** The scan or conflict, if the actor may work on it: discovery rights, in one of their tenants. */
+function discoveryRow<R extends { id: string; tenantId: string }>(
+  db: Database,
+  rows: R[],
+  id: string,
+  action: string,
+): R {
+  allow(db, (a) => hasCapability(a, "discovery"), action);
+  const row = rows.find((r) => r.id === id);
+  if (!row || !canUseTenant(actorIn(db).user, row.tenantId))
+    throw new ApiError("That item no longer exists.", 404);
+  return row;
+}
+
 export function finishScan(
   scanId: string,
   run: ScanRun,
   results: DiscoveredDevice[],
 ): Promise<void> {
   return mutate((db) => {
+    const scan = discoveryRow(db, db.scans, scanId, "run discovery scans");
     const seen = new Set(results.map((d) => d.hostname));
-    // A scan sees only its own tenant's CIs.
-    const scanTenant = db.scans.find((s) => s.id === scanId)?.tenantId;
     return {
       scans: db.scans.map((s) => (s.id === scanId ? { ...s, results, runs: [run, ...s.runs] } : s)),
+      // A scan sees only its own tenant's CIs.
       cis: db.cis.map((c) =>
-        seen.has(c.name) && c.tenantId === scanTenant ? { ...c, lastSeen: nowIso() } : c,
+        seen.has(c.name) && c.tenantId === scan.tenantId ? { ...c, lastSeen: nowIso() } : c,
       ),
+      audit: [
+        auditEvent(
+          "scan",
+          scan,
+          "update",
+          "results",
+          `${scan.results.length} devices`,
+          `${results.length} devices`,
+        ),
+        ...db.audit,
+      ],
     };
   });
+}
+
+/** May the actor settle this conflict? It must still be open. */
+function openConflict(db: Database, id: string): ReconciliationConflict {
+  const conflict = discoveryRow(db, db.conflicts, id, "resolve conflicts");
+  if (conflict.status !== "Open")
+    throw new ApiError(`That conflict was already ${conflict.status.toLowerCase()}.`, 409);
+  return conflict;
 }
 
 export async function mergeConflict(
   conflict: ReconciliationConflict,
   picks: Record<string, "left" | "right">,
 ): Promise<void> {
+  // Check first, so a refused merge doesn't change the CI; updateCi records the CI change. The CI
+  // and the values come from the stored conflict, not from what the caller passed in.
+  const stored = openConflict(getDb(), conflict.id);
   const changes: Partial<CI> = {};
-  for (const f of conflict.fields) {
+  for (const f of stored.fields) {
     if (picks[f.field] !== "right") continue;
     Object.assign(changes, { [f.field]: f.right });
   }
-  if (Object.keys(changes).length) await updateCi(conflict.ciId, changes);
-  await mutate((db) => ({
-    conflicts: db.conflicts.map((c) => (c.id === conflict.id ? { ...c, status: "Merged" } : c)),
-  }));
+  if (Object.keys(changes).length) await updateCi(stored.ciId, changes);
+  await mutate((db) => {
+    openConflict(db, conflict.id);
+    return {
+      conflicts: db.conflicts.map((c) => (c.id === conflict.id ? { ...c, status: "Merged" } : c)),
+    };
+  });
 }
 export const ignoreConflict = (id: string) =>
-  mutate((db) => ({
-    conflicts: db.conflicts.map((c) => (c.id === id ? { ...c, status: "Ignored" } : c)),
-  }));
+  mutate((db) => {
+    openConflict(db, id);
+    return {
+      conflicts: db.conflicts.map((c) => (c.id === id ? { ...c, status: "Ignored" } : c)),
+    };
+  });
 
 /** May the actor settle this drift this way? Throws the refusal the server would give. */
 function checkDrift(db: Database, id: string, action: "Accepted" | "Reverted"): DriftEvent {

@@ -10,8 +10,11 @@ import {
   decideChange,
   deleteCiType,
   finishScan,
+  ignoreConflict,
   linkIncidentToProblem,
   markNotificationsRead,
+  mergeConflict,
+  notificationsApi,
   raiseProblem,
   resolveDrift,
   runWorkflow,
@@ -721,5 +724,91 @@ describe("decideChange status codes", () => {
       },
     }));
     await expect(decideChange(c.id, "Approved", null)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("discovery writes", () => {
+  const run = {
+    id: "RUN-X",
+    startedAt: "",
+    durationSec: 1,
+    found: 1,
+    created: 0,
+    updated: 1,
+    status: "Completed" as const,
+  };
+  const openConflict = () => getDb().conflicts.find((c) => c.status === "Open")!;
+
+  it("refuses a role without discovery rights, and saves nothing", async () => {
+    useSession.setState({ userId: "U-06" }); // Read-only
+    const before = getDb();
+    const c = openConflict();
+    await expect(finishScan(before.scans[0].id, run, [])).rejects.toMatchObject({ status: 403 });
+    await expect(ignoreConflict(c.id)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      mergeConflict(c, Object.fromEntries(c.fields.map((f) => [f.field, "right" as const]))),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(getDb().scans).toEqual(before.scans);
+    expect(getDb().conflicts).toEqual(before.conflicts);
+    expect(getDb().cis).toEqual(before.cis);
+    expect(getDb().audit).toEqual(before.audit);
+  });
+
+  it("records a finished scan in the audit trail", async () => {
+    useSession.setState({ userId: "U-01" });
+    const scan = getDb().scans[0];
+    await finishScan(scan.id, run, [{ hostname: "x" } as never]);
+    expect(getDb().audit[0]).toMatchObject({
+      subject: "scan",
+      subjectId: scan.id,
+      field: "results",
+      newValue: "1 devices",
+      userId: "U-01",
+    });
+  });
+
+  it("settles a conflict once", async () => {
+    useSession.setState({ userId: "U-01" });
+    const c = openConflict();
+    await ignoreConflict(c.id);
+    expect(getDb().conflicts.find((x) => x.id === c.id)?.status).toBe("Ignored");
+    await expect(ignoreConflict(c.id)).rejects.toMatchObject({ status: 409 });
+    await expect(mergeConflict(c, {})).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe("notificationsApi", () => {
+  it("refuses a notification that links outside the app", async () => {
+    useSession.setState({ userId: "U-01" });
+    const n = getDb().notifications[0];
+    await expect(
+      notificationsApi.create({ ...n, id: "NTF-X", href: "https://example.com" }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(notificationsApi.update(n.id, { href: "//example.com" })).rejects.toMatchObject({
+      status: 403,
+    });
+    await notificationsApi.create({ ...n, id: "NTF-Y", href: "/cis" });
+    expect(getDb().notifications.some((x) => x.id === "NTF-Y")).toBe(true);
+  });
+});
+
+describe("mergeConflict uses the stored conflict", () => {
+  it("ignores a CI and values the caller made up", async () => {
+    useSession.setState({ userId: "U-01" });
+    const c = getDb().conflicts.find((x) => x.status === "Open" && x.fields.length)!;
+    const other = getDb().cis.find((x) => x.id !== c.ciId && x.tenantId === c.tenantId)!;
+    const forged = {
+      ...c,
+      ciId: other.id,
+      fields: c.fields.map((f) => ({ ...f, right: "forged" })),
+    };
+    await mergeConflict(
+      forged,
+      Object.fromEntries(c.fields.map((f) => [f.field, "right" as const])),
+    );
+    expect(getDb().cis.find((x) => x.id === other.id)).toEqual(other);
+    const merged = getDb().cis.find((x) => x.id === c.ciId)!;
+    expect(JSON.stringify(merged)).not.toContain('"forged"');
+    expect(getDb().conflicts.find((x) => x.id === c.id)?.status).toBe("Merged");
   });
 });

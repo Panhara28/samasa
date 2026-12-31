@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { runAction } from "@/lib/actions";
 import { getDb } from "@/lib/api";
 import { downloadFile } from "@/lib/export";
+import { useTenant } from "@/hooks/use-tenant";
 import { practiceCsv, type SetupTask } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,7 @@ export function TaskBody({
   missing: SetupTask[];
   isDone: boolean;
 }) {
+  const { seesUser } = useTenant();
   return (
     <div className="flex flex-col gap-3 text-sm leading-relaxed">
       <p className="text-muted-foreground">{task.why}</p>
@@ -62,7 +64,11 @@ export function TaskBody({
           className="w-fit"
           onClick={() =>
             void runAction(
-              async () => downloadFile("online-shop-practice.csv", practiceCsv(getDb())),
+              async () =>
+                downloadFile(
+                  "online-shop-practice.csv",
+                  practiceCsv({ ...getDb(), users: getDb().users.filter(seesUser) }),
+                ),
               "Practice file downloaded",
               "online-shop-practice.csv",
             )
