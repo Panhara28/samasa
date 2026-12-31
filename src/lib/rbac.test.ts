@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
-import { canOnCi, canOnLicense, type Actor } from "./rbac";
+import { canChangeSavedView, canOnCi, canOnLicense, type Actor } from "./rbac";
 
 const db = createSeed(new Date("2026-01-01T00:00:00Z"));
 const role = (id: string) => db.roles.find((r) => r.id === id)!;
@@ -54,5 +54,41 @@ describe("canOnLicense", () => {
     expect(canOnLicense(manager, "edit", { ciIds: [] }, cis)).toBe(
       canOnCi(manager, "edit", "license-ci"),
     );
+  });
+});
+
+describe("canChangeSavedView", () => {
+  const limited = { ...user, id: "L", allTenants: false, tenantIds: ["T-1"] };
+  const me: Actor = { user: limited, role: role("readonly") };
+  const admin: Actor = { user, role: role("admin") };
+  const auditor: Actor = { user: { ...user, id: "A" }, role: role("auditor") };
+  const mine = { ownerId: "L", tenantId: "T-1" };
+  const theirs = { ownerId: "X", tenantId: "T-1" };
+  const shared = { ownerId: user.id };
+
+  it("lets anyone save a view of their own, in a tenant", () => {
+    expect(canChangeSavedView(me, undefined, mine)).toBe(true);
+    expect(canChangeSavedView(me, undefined, theirs)).toBe(false);
+  });
+
+  it("keeps views with no tenant to users of every tenant", () => {
+    expect(canChangeSavedView(me, undefined, { ownerId: "L" })).toBe(false);
+    expect(canChangeSavedView(me, mine, { ownerId: "L" })).toBe(false);
+    expect(canChangeSavedView(me, shared, undefined)).toBe(false);
+    expect(canChangeSavedView(admin, undefined, shared)).toBe(true);
+  });
+
+  it("refuses an empty tenant", () => {
+    expect(canChangeSavedView(admin, undefined, { ownerId: user.id, tenantId: "" })).toBe(false);
+  });
+
+  it("lets only the owner or an admin change or remove a view, and keeps its owner", () => {
+    expect(canChangeSavedView(me, mine, { ...mine, tenantId: "T-2" })).toBe(true);
+    expect(canChangeSavedView(me, mine, undefined)).toBe(true);
+    expect(canChangeSavedView(me, theirs, undefined)).toBe(false);
+    expect(canChangeSavedView(me, mine, { ...mine, ownerId: "X" })).toBe(false);
+    expect(canChangeSavedView(auditor, theirs, undefined)).toBe(false);
+    expect(canChangeSavedView(admin, theirs, undefined)).toBe(true);
+    expect(canChangeSavedView(admin, theirs, { ...theirs, ownerId: user.id })).toBe(false);
   });
 });

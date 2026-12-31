@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSeed } from "@/lib/mock/seed";
 import { usableStored } from "@/lib/stored-db";
-import { useDb } from "./db";
+import { DB_VERSION, useDb } from "./db";
 
 // The store reads the browser's storage when it is created, so set up an in-memory one first.
 const memory = vi.hoisted(() => {
@@ -19,7 +19,7 @@ const memory = vi.hoisted(() => {
   return m;
 });
 
-const store = (state: unknown, version = 8) =>
+const store = (state: unknown, version = DB_VERSION) =>
   memory.set("cmdb-demo-db", JSON.stringify({ state, version }));
 
 afterEach(() => {

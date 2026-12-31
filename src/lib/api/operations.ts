@@ -1,7 +1,14 @@
 import { isInternalHref } from "@/lib/links";
 import { canUseTenant } from "@/lib/tenancy";
 import { changeStepRefusal, completeness, isOwnDecision } from "@/lib/domain";
-import { canManageCiTypes, canOnCi, hasCapability, type Actor, canOnLicense } from "@/lib/rbac";
+import {
+  canChangeSavedView,
+  canManageCiTypes,
+  canOnCi,
+  hasCapability,
+  type Actor,
+  canOnLicense,
+} from "@/lib/rbac";
 import type {
   BusinessService,
   Capability,
@@ -19,6 +26,7 @@ import type {
   License,
   HaNode,
   Notification,
+  SavedView,
 } from "@/types";
 import { auditEvent, auditRow, updateCi } from "./cis";
 import { auditChange } from "@/lib/audit";
@@ -136,7 +144,15 @@ export const objectivesApi = resource("objectives", cap("governance", "objective
 export const auditSlotsApi = resource("auditSlots", cap("governance", "audit slots"), "auditSlot");
 export const trainingApi = resource("training", cap("governance", "training"), "training");
 export const policiesApi = resource("policies", cap("governance", "policies"), "policy");
-export const savedViewsApi = resource("savedViews"); // anyone may save a view
+// Anyone may save a view of their own; the tenant check keeps it to the tenants they work in.
+export const savedViewsApi = resource("savedViews", {
+  allow: () => true,
+  what: "saved views",
+  allowRow: (a, _db, before, after) =>
+    canChangeSavedView(a, before as SavedView | undefined, after as SavedView | undefined),
+  rowRefusal:
+    "You can only change your own saved views, and only users of every tenant can share one with every tenant.",
+});
 
 /**
  * Refuse a write the actor's role may not make, as the server would. The pages hide these actions

@@ -1558,9 +1558,10 @@ export function createSeed(now: Date = new Date()): Database {
       },
     ],
     savedViews: [
-      { id: "SV-1", name: "Production servers", query: "type=server&env=Prod" },
-      { id: "SV-2", name: "In maintenance", query: "status=In+Maintenance" },
-      { id: "SV-3", name: "Unowned CIs", query: "owner=none" },
+      // Shared with every tenant (no tenantId); the guide's practice opens "Unowned CIs".
+      { id: "SV-1", name: "Production servers", query: "type=server&env=Prod", ownerId: "U-01" },
+      { id: "SV-2", name: "In maintenance", query: "status=In+Maintenance", ownerId: "U-01" },
+      { id: "SV-3", name: "Unowned CIs", query: "owner=none", ownerId: "U-01" },
     ],
   };
 }

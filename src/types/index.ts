@@ -476,6 +476,10 @@ export interface SavedView {
   id: string;
   name: string;
   query: string;
+  /** Who saved it: only they (or an admin) may change or remove it. */
+  ownerId: string;
+  /** The tenant whose users see it. None: every tenant sees it, so only users of every tenant may set that. */
+  tenantId?: string;
 }
 export interface PrecedenceRule {
   id: string;

@@ -21,6 +21,9 @@ interface DbState {
  * Components never import this directly: they read through `useResources`
  * and write through the functions in `lib/api`.
  */
+/** The stored copy's shape version: a copy saved by another version starts again from the demo data. */
+export const DB_VERSION = 9;
+
 export const useDb = create<DbState>()(
   persist(
     (set) => ({
@@ -31,7 +34,7 @@ export const useDb = create<DbState>()(
     }),
     {
       name: "cmdb-demo-db",
-      version: 8,
+      version: DB_VERSION,
       skipHydration: true,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ db: s.db }),
