@@ -1,5 +1,5 @@
 "use client";
-import { canUseTenant } from "@/lib/tenancy";
+import { ALL_TENANTS, canUseTenant } from "@/lib/tenancy";
 import { BookmarkPlus, Bookmark, Download, Plus, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -37,11 +37,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { CI_FACETS, facetValue, useCiFilter, type CiFacet } from "@/hooks/use-ci-filter";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTenant } from "@/hooks/use-tenant";
 import { runAction } from "@/lib/actions";
 import { deleteCis, newId, savedViewsApi, updateCis } from "@/lib/api";
 import { downloadCsv } from "@/lib/export";
 import { fmtAgo, fmtDate } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { useSession } from "@/stores/session";
 import { useUi } from "@/stores/ui";
 import { CI_STATUSES, type CI, type Database } from "@/types";
 
@@ -86,6 +88,12 @@ function Explorer({ data }: { data: Data }) {
   const { url, visible, rows, hasFilters } = useCiFilter(data);
   const [saving, setSaving] = useState(false);
   const [viewName, setViewName] = useState("");
+  const userId = useSession((s) => s.userId);
+  const { active, everyTenant, forNew } = useTenant();
+  // A view goes to the tenant picked in the header. Only users of every tenant, with "All tenants"
+  // picked, save one for every tenant.
+  const viewTenant = everyTenant && active === ALL_TENANTS ? undefined : forNew;
+  const viewTenantName = data.tenants.find((x) => x.id === viewTenant)?.name;
   const [removing, setRemoving] = useState<{ rows: CI[]; clear: () => void } | null>(null);
   const typeOf = useMemo(() => new Map(data.ciTypes.map((x) => [x.id, x])), [data.ciTypes]);
 
@@ -409,6 +417,8 @@ function Explorer({ data }: { data: Data }) {
                     id: newId("SV"),
                     name: viewName.trim(),
                     query: url.query,
+                    ownerId: userId,
+                    tenantId: viewTenant,
                   }),
                 "View saved",
                 viewName,
@@ -427,6 +437,11 @@ function Explorer({ data }: { data: Data }) {
                 />
               )}
             </FormRow>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {viewTenant === undefined
+                ? t("Everyone in every tenant will see this view.")
+                : `${t("People in this tenant will see this view:")} ${viewTenantName ?? viewTenant}`}
+            </p>
             <DialogFooter className="mt-4">
               <Button type="submit" disabled={!viewName.trim()}>
                 Save view

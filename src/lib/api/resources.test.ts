@@ -87,17 +87,74 @@ describe("generic writes", () => {
     await expect(api.servicesApi.remove(s.id)).rejects.toMatchObject({ status: 403 });
   });
 
-  it.each([
-    ["savedViews", api.savedViewsApi],
-    ["notifications", api.notificationsApi],
-  ] as [CollectionKey, Writable][])("%s stays open, even to Read-only", async (key, store) => {
+  it("notifications stay open, even to Read-only", async () => {
     useSession.setState({ userId: "U-06" }); // Head Office
     // Notifications of another tenant stay that tenant's; pick one the user may see.
-    const id = (rows(key) as { id: string; tenantId?: string }[]).find(
+    const id = getDb().notifications.find(
       (r) => r.tenantId === undefined || r.tenantId === "T-1",
     )!.id;
-    await store.remove(id);
-    expect(rows(key).some((r) => r.id === id)).toBe(false);
+    await api.notificationsApi.remove(id);
+    expect(getDb().notifications.some((r) => r.id === id)).toBe(false);
+  });
+});
+
+describe("saved views", () => {
+  const view = (id: string, ownerId: string, tenantId?: string) => ({
+    id,
+    name: id,
+    query: "status=Active",
+    ownerId,
+    tenantId,
+  });
+  const refused = { name: "ApiError", status: 403 };
+
+  it("lets anyone, even Read-only, save and remove a view of their own in their tenant", async () => {
+    useSession.setState({ userId: "U-06" }); // Head Office
+    await api.savedViewsApi.create(view("SV-MINE", "U-06", "T-1"));
+    expect(getDb().savedViews.some((v) => v.id === "SV-MINE")).toBe(true);
+    await api.savedViewsApi.remove("SV-MINE");
+    expect(getDb().savedViews.some((v) => v.id === "SV-MINE")).toBe(false);
+  });
+
+  it("refuses a view in another tenant, for every tenant, or in someone else's name", async () => {
+    useSession.setState({ userId: "U-06" }); // Head Office
+    const before = getDb();
+    await expect(api.savedViewsApi.create(view("SV-X", "U-06", "T-2"))).rejects.toMatchObject(
+      refused,
+    );
+    await expect(api.savedViewsApi.create(view("SV-X", "U-06"))).rejects.toMatchObject(refused);
+    await expect(api.savedViewsApi.create(view("SV-X", "U-04", "T-1"))).rejects.toMatchObject(
+      refused,
+    );
+    expect(getDb()).toEqual(before);
+  });
+
+  it("keeps the shared views and other people's views out of reach", async () => {
+    useDb.setState((s) => ({
+      db: { ...s.db, savedViews: [...s.db.savedViews, view("SV-HQ", "U-04", "T-1")] },
+    }));
+    useSession.setState({ userId: "U-06" }); // Head Office, like U-04
+    const before = getDb();
+    await expect(api.savedViewsApi.remove("SV-1")).rejects.toMatchObject(refused);
+    await expect(api.savedViewsApi.update("SV-1", { name: "Mine now" })).rejects.toMatchObject(
+      refused,
+    );
+    await expect(api.savedViewsApi.remove("SV-HQ")).rejects.toMatchObject(refused);
+    await expect(api.savedViewsApi.update("SV-HQ", { ownerId: "U-06" })).rejects.toMatchObject(
+      refused,
+    );
+    expect(getDb()).toEqual(before);
+  });
+
+  it("lets the admin share a view with every tenant and remove anyone's view", async () => {
+    useDb.setState((s) => ({
+      db: { ...s.db, savedViews: [...s.db.savedViews, view("SV-HQ", "U-04", "T-1")] },
+    }));
+    await api.savedViewsApi.create(view("SV-ALL", "U-01"));
+    await api.savedViewsApi.remove("SV-HQ");
+    const ids = getDb().savedViews.map((v) => v.id);
+    expect(ids).toContain("SV-ALL");
+    expect(ids).not.toContain("SV-HQ");
   });
 });
 

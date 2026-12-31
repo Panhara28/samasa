@@ -16,6 +16,9 @@ interface DbState {
   startEmpty: () => void;
 }
 
+/** The stored copy's shape version: a copy saved by another version starts again from the demo data. */
+export const DB_VERSION = 9;
+
 /**
  * In-memory mock database, persisted to localStorage.
  * Components never import this directly: they read through `useResources`
@@ -31,7 +34,7 @@ export const useDb = create<DbState>()(
     }),
     {
       name: "cmdb-demo-db",
-      version: 8,
+      version: DB_VERSION,
       skipHydration: true,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ db: s.db }),

@@ -224,7 +224,7 @@ export const GUIDES: Guide[] = [
       ),
       s(
         "Save a view",
-        "Set your filters, then choose Save current filters and give it a name. Next time, open it from this menu in one click.",
+        "Set your filters, then choose Save current filters and give it a name. Next time, open it from this menu in one click. People in the tenant picked in the header see it too.",
         button("Saved views"),
       ),
       s(
