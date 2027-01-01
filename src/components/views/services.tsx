@@ -370,7 +370,7 @@ function ServiceMap({ data }: { data: Data }) {
       </div>
       <CiGraph
         label={`Service map for ${s.name}`}
-        className="h-[calc(100svh-18rem)] min-h-[30rem]"
+        className="h-[calc(100svh-21rem)] min-h-[28rem]"
         cis={g.shown}
         types={data.ciTypes}
         relationships={data.relationships}
