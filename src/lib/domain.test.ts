@@ -11,6 +11,7 @@ import {
   riskLabel,
   STALE_DAYS,
   walk,
+  dateFieldValue,
 } from "./domain";
 
 const db = createSeed(new Date("2026-01-01T00:00:00Z"));
@@ -181,5 +182,22 @@ describe("changeStepRefusal", () => {
     ["Pending", "Pending"],
   ] as const)("refuses %s -> %s", (from, to) => {
     expect(changeStepRefusal({ ...pending, state: from }, to, "U-02")).toMatch(/can't become/);
+  });
+});
+
+describe("dateFieldValue", () => {
+  const stored = "2020-08-13T08:36:09.627Z";
+
+  it("keeps the stored value, time included, when the day is unchanged", () => {
+    expect(dateFieldValue("2020-08-13", stored)).toBe(stored);
+  });
+
+  it("stores a changed or new day as midnight UTC", () => {
+    expect(dateFieldValue("2020-08-14", stored)).toBe("2020-08-14T00:00:00.000Z");
+    expect(dateFieldValue("2021-01-02", null)).toBe("2021-01-02T00:00:00.000Z");
+  });
+
+  it("clears the date when the field is empty", () => {
+    expect(dateFieldValue("", stored)).toBeNull();
   });
 });
