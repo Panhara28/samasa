@@ -812,3 +812,34 @@ describe("mergeConflict uses the stored conflict", () => {
     expect(getDb().conflicts.find((x) => x.id === c.id)?.status).toBe("Merged");
   });
 });
+
+describe("merging and reverting are one save", () => {
+  /** A network that answers the first request and drops the second: a split action is caught out. */
+  const secondRequestFails = () => {
+    useSession.setState({ simulateErrors: true });
+    vi.spyOn(Math, "random").mockReturnValueOnce(0.9).mockReturnValueOnce(0.1).mockReturnValue(0.9);
+  };
+
+  it("a revert changes the CI only together with settling the drift", async () => {
+    const d = getDb().drift.find((x) => x.id === "DRF-01")!;
+    const was = getDb().cis.find((c) => c.id === d.ciId)!.attributes[d.field];
+    secondRequestFails();
+    await resolveDrift(d, "Reverted").catch(() => undefined);
+    const ciChanged = getDb().cis.find((c) => c.id === d.ciId)!.attributes[d.field] !== was;
+    const settled = getDb().drift.find((x) => x.id === d.id)!.status === "Reverted";
+    expect(ciChanged).toBe(settled);
+  });
+
+  it("a merge changes the CI only together with closing the conflict", async () => {
+    const c = getDb().conflicts.find((x) => x.status === "Open" && x.fields.length)!;
+    const before = getDb().cis.find((x) => x.id === c.ciId)!;
+    secondRequestFails();
+    await mergeConflict(
+      c,
+      Object.fromEntries(c.fields.map((f) => [f.field, "right" as const])),
+    ).catch(() => undefined);
+    const ciChanged = getDb().cis.find((x) => x.id === c.ciId) !== before;
+    const merged = getDb().conflicts.find((x) => x.id === c.id)!.status === "Merged";
+    expect(ciChanged).toBe(merged);
+  });
+});
