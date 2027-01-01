@@ -1,4 +1,5 @@
 "use client";
+import { UrlSearch } from "@/components/cmdb/url-search";
 import { canUseTenant } from "@/lib/tenancy";
 import { useTenant } from "@/hooks/use-tenant";
 import { Loader2, Plus, Send } from "lucide-react";
@@ -430,12 +431,10 @@ function Incidents({ data }: { data: Data }) {
         onRowClick={(i) => url.set({ id: i.id })}
         toolbar={
           <>
-            <Input
+            <UrlSearch
               aria-label="Search incidents"
               placeholder="Search incidents…"
               className="w-full sm:w-60"
-              value={url.get("q")}
-              onChange={(e) => url.set({ q: e.target.value })}
             />
             <FacetFilter
               label="Status"
