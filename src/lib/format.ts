@@ -23,3 +23,7 @@ export const humanize = (key: string) => {
     a.toLowerCase() === "vcpu" ? "vCPU" : a.toUpperCase(),
   );
 };
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+/** A recorded value as people read it: timestamps as dates, anything else as it is. */
+export const fmtValue = (value: string) => (ISO_TIME.test(value) ? fmtDate(value) : value);

@@ -160,3 +160,13 @@ export function changeStepRefusal(
   if (change.state === "Approved" && next === "Implemented") return null;
   return `A change that is ${change.state.toLowerCase()} can't become ${next.toLowerCase()}.`;
 }
+
+/**
+ * The stored value for a date field from the form's day (`yyyy-MM-dd`). A day the person left as it was
+ * keeps the stored value, time included, so saving a form doesn't record the date as changed.
+ */
+export function dateFieldValue(day: string, stored: string | null | undefined): string | null {
+  if (!day) return null;
+  if (stored && stored.slice(0, 10) === day) return stored;
+  return new Date(day).toISOString();
+}

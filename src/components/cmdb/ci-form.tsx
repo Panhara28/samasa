@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { usePermissions } from "@/hooks/use-permissions";
 import { runAction } from "@/lib/actions";
 import { createCi, updateCi, type CiInput } from "@/lib/api";
+import { dateFieldValue } from "@/lib/domain";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useDb } from "@/stores/db";
@@ -241,7 +242,6 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
   const type = types.find((x) => x.id === typeId);
 
   const submit = form.handleSubmit(async (v) => {
-    const iso = (d: string) => (d ? new Date(d).toISOString() : null);
     const attributes = Object.fromEntries(
       (type?.attributes ?? []).map((a) => {
         const x = v.attributes[a.key];
@@ -261,8 +261,8 @@ function CiForm({ ci, onDone }: { ci?: CI; onDone: () => void }) {
       ...v,
       name: v.name.trim(),
       ownerId: v.ownerId || null,
-      purchaseDate: iso(v.purchaseDate),
-      warrantyExpiry: iso(v.warrantyExpiry),
+      purchaseDate: dateFieldValue(v.purchaseDate, ci?.purchaseDate),
+      warrantyExpiry: dateFieldValue(v.warrantyExpiry, ci?.warrantyExpiry),
       tags: v.tags
         .split(",")
         .map((x) => x.trim())
