@@ -296,7 +296,12 @@ function ChangeSheet({
   const flow =
     change.state === "Rejected"
       ? ["Submitted", "Rejected"]
-      : ["Submitted", "Approved", "Implemented"];
+      : // The step being waited for says so, so a pending change doesn't read as approved.
+        [
+          "Submitted",
+          change.state === "Pending" ? "Awaiting approval" : "Approved",
+          change.state === "Approved" ? "Awaiting implementation" : "Implemented",
+        ];
   const step = { Pending: 1, Approved: 2, Rejected: 2, Implemented: 3 }[change.state];
   const decide = (state: Change["state"], msg: string) =>
     void runAction(

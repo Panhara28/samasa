@@ -28,7 +28,7 @@ import type {
   Notification,
   SavedView,
 } from "@/types";
-import { auditEvent, auditRow, updateCi } from "./cis";
+import { auditEvent, auditRow, ciEdit } from "./cis";
 import { auditChange } from "@/lib/audit";
 import {
   actorIn,
@@ -267,23 +267,22 @@ function openConflict(db: Database, id: string): ReconciliationConflict {
   return conflict;
 }
 
-export async function mergeConflict(
+export function mergeConflict(
   conflict: ReconciliationConflict,
   picks: Record<string, "left" | "right">,
 ): Promise<void> {
-  // Check first, so a refused merge doesn't change the CI; updateCi records the CI change. The CI
-  // and the values come from the stored conflict, not from what the caller passed in.
-  const stored = openConflict(getDb(), conflict.id);
-  const changes: Partial<CI> = {};
-  for (const f of stored.fields) {
-    if (picks[f.field] !== "right") continue;
-    Object.assign(changes, { [f.field]: f.right });
-  }
-  if (Object.keys(changes).length) await updateCi(stored.ciId, changes);
-  await mutate((db) => {
-    openConflict(db, conflict.id);
+  // One save: the CI change and the conflict's status go together, or not at all. The CI and the
+  // values come from the stored conflict, not from what the caller passed in.
+  return mutate((db) => {
+    const stored = openConflict(db, conflict.id);
+    const changes: Partial<CI> = {};
+    for (const f of stored.fields) {
+      if (picks[f.field] !== "right") continue;
+      Object.assign(changes, { [f.field]: f.right });
+    }
     return {
-      conflicts: db.conflicts.map((c) => (c.id === conflict.id ? { ...c, status: "Merged" } : c)),
+      ...(Object.keys(changes).length ? ciEdit(db, [stored.ciId], changes) : {}),
+      conflicts: db.conflicts.map((c) => (c.id === stored.id ? { ...c, status: "Merged" } : c)),
     };
   });
 }
@@ -315,47 +314,41 @@ function checkDrift(db: Database, id: string, action: "Accepted" | "Reverted"): 
  * Accept: the baseline takes the current value, approved by whoever accepts. Revert: the CI goes back
  * to the baseline value. Both are checked inside the write and recorded in the audit trail.
  */
-export async function resolveDrift(
-  input: DriftEvent,
-  action: "Accepted" | "Reverted",
-): Promise<void> {
-  if (action === "Reverted") {
-    // Check first, so a refused revert doesn't change the CI; updateCi records the CI change.
-    const drift = checkDrift(getDb(), input.id, action);
-    const ci = getDb().cis.find((c) => c.id === drift.ciId);
-    const value =
-      typeof ci?.attributes[drift.field] === "number" ? Number(drift.expected) : drift.expected;
-    await updateCi(drift.ciId, { attributes: { [drift.field]: value } });
-  }
-  await mutate((db) => {
+export function resolveDrift(input: DriftEvent, action: "Accepted" | "Reverted"): Promise<void> {
+  // One save: reverting the CI and settling the drift go together, or not at all.
+  return mutate((db) => {
     const drift = checkDrift(db, input.id, action);
+    const settled = {
+      drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
+    };
+    if (action === "Reverted") {
+      const ci = db.cis.find((c) => c.id === drift.ciId);
+      const value =
+        typeof ci?.attributes[drift.field] === "number" ? Number(drift.expected) : drift.expected;
+      return { ...ciEdit(db, [drift.ciId], { attributes: { [drift.field]: value } }), ...settled };
+    }
     const baseline = db.baselines.find((b) => b.id === drift.baselineId);
     // Accepting writes into the baseline, so it has to be there.
-    if (action === "Accepted" && !baseline)
-      throw new ApiError("That drift's baseline no longer exists.", 404);
+    if (!baseline) throw new ApiError("That drift's baseline no longer exists.", 404);
     const approvedBy = actorIn(db).user.id;
     return {
-      drift: db.drift.map((d) => (d.id === drift.id ? { ...d, status: action } : d)),
-      ...(action === "Accepted" && baseline
-        ? {
-            baselines: db.baselines.map((b) =>
-              b.id === baseline.id
-                ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual }, approvedBy }
-                : b,
-            ),
-            audit: [
-              auditEvent(
-                "baseline",
-                baseline,
-                "update",
-                drift.field,
-                baseline.snapshot[drift.field] ?? drift.expected,
-                drift.actual,
-              ),
-              ...db.audit,
-            ],
-          }
-        : {}),
+      ...settled,
+      baselines: db.baselines.map((b) =>
+        b.id === baseline.id
+          ? { ...b, snapshot: { ...b.snapshot, [drift.field]: drift.actual }, approvedBy }
+          : b,
+      ),
+      audit: [
+        auditEvent(
+          "baseline",
+          baseline,
+          "update",
+          drift.field,
+          baseline.snapshot[drift.field] ?? drift.expected,
+          drift.actual,
+        ),
+        ...db.audit,
+      ],
     };
   });
 }

@@ -663,8 +663,10 @@ function Detail({ ci, data }: { ci: CI; data: Data }) {
 export function CiDetailView({ id }: { id: string }) {
   const found = useDb((s) => s.db.cis.find((c) => c.id === id));
   const { allows } = useTenant();
-  const name = found && allows(found.tenantId) ? found.name : undefined;
   const { canType } = usePermissions();
+  // Only a CI the user may see names the page and the browser tab.
+  const name =
+    found && allows(found.tenantId) && canType("view", found.typeId) ? found.name : undefined;
   return (
     <PageShell
       page="cis"

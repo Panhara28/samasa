@@ -150,27 +150,37 @@ export async function createCis(inputs: CiInput[]): Promise<CI[]> {
 }
 export const createCi = async (input: CiInput) => (await createCis([input]))[0];
 
-export async function updateCis(ids: string[], changes: Partial<CI>): Promise<void> {
+/**
+ * The changes that editing these CIs makes to `db`: the CIs themselves and their audit entries. Checks
+ * the actor may edit them. For use inside a write, so a larger action can save it with its own changes.
+ */
+export function ciEdit(
+  db: Database,
+  ids: string[],
+  changes: Partial<CI>,
+): Pick<Database, "cis" | "audit"> {
   const set = new Set(ids);
-  await mutate((db) => {
-    assertAllowed(
-      db,
-      "edit",
-      db.cis.filter((c) => set.has(c.id)),
-    );
-    const events: AuditEvent[] = [];
-    const cis = db.cis.map((ci) => {
-      if (!set.has(ci.id)) return ci;
-      const next = score(db, {
-        ...ci,
-        ...changes,
-        attributes: { ...ci.attributes, ...changes.attributes },
-      });
-      events.push(...diff(db, ci, next));
-      return next;
+  assertAllowed(
+    db,
+    "edit",
+    db.cis.filter((c) => set.has(c.id)),
+  );
+  const events: AuditEvent[] = [];
+  const cis = db.cis.map((ci) => {
+    if (!set.has(ci.id)) return ci;
+    const next = score(db, {
+      ...ci,
+      ...changes,
+      attributes: { ...ci.attributes, ...changes.attributes },
     });
-    return { cis, audit: [...events, ...db.audit] };
+    events.push(...diff(db, ci, next));
+    return next;
   });
+  return { cis, audit: [...events, ...db.audit] };
+}
+
+export async function updateCis(ids: string[], changes: Partial<CI>): Promise<void> {
+  await mutate((db) => ciEdit(db, ids, changes));
 }
 export const updateCi = (id: string, changes: Partial<CI>) => updateCis([id], changes);
 
