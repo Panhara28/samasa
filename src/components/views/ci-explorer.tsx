@@ -1,4 +1,5 @@
 "use client";
+import { UrlSearch } from "@/components/cmdb/url-search";
 import { ALL_TENANTS, canUseTenant } from "@/lib/tenancy";
 import { BookmarkPlus, Bookmark, Download, Plus, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -273,12 +274,10 @@ function Explorer({ data }: { data: Data }) {
           <>
             <div className="relative w-full sm:w-64">
               <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
+              <UrlSearch
                 aria-label="Search CIs"
                 placeholder="Name, IP, owner, attribute…"
                 className="pl-8"
-                value={url.get("q")}
-                onChange={(e) => url.set({ q: e.target.value })}
               />
             </div>
             {CI_FACETS.map((f) => (

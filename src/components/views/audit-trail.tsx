@@ -1,4 +1,5 @@
 "use client";
+import { UrlSearch } from "@/components/cmdb/url-search";
 import { Download, List, Table2 } from "lucide-react";
 import { fieldLabel } from "@/lib/domain";
 import { useMemo, useState } from "react";
@@ -16,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUrlState } from "@/hooks/use-url-state";
 import { runAction } from "@/lib/actions";
@@ -107,12 +107,10 @@ function Audit({ data }: { data: Pick<Database, (typeof KEYS)[number]> }) {
   }, [rows, limit]);
   const filters = (
     <>
-      <Input
+      <UrlSearch
         aria-label="Search audit trail"
         placeholder="Item, field or value…"
         className="w-full sm:w-60"
-        value={url.get("q")}
-        onChange={(e) => url.set({ q: e.target.value })}
       />
       <FacetFilter
         label="Action"

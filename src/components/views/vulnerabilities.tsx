@@ -1,4 +1,5 @@
 "use client";
+import { UrlSearch } from "@/components/cmdb/url-search";
 import { useMemo } from "react";
 import {
   CiLink,
@@ -13,7 +14,6 @@ import { DataTable, type Column } from "@/components/cmdb/data-table";
 import { Resource } from "@/components/cmdb/states";
 import { StatusBadge } from "@/components/cmdb/status";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -119,12 +119,10 @@ function Vulns({ data }: { data: Pick<Database, "vulnerabilities" | "cis"> }) {
         onRowClick={(v) => url.set({ id: v.id })}
         toolbar={
           <>
-            <Input
+            <UrlSearch
               aria-label="Search vulnerabilities"
               placeholder="CVE or software…"
               className="w-full sm:w-60"
-              value={url.get("q")}
-              onChange={(e) => url.set({ q: e.target.value })}
             />
             <FacetFilter
               label="Severity"

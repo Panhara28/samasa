@@ -1,4 +1,5 @@
 "use client";
+import { UrlSearch } from "@/components/cmdb/url-search";
 import { useTenant } from "@/hooks/use-tenant";
 import { Check, Loader2, Plus, Rocket, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -503,12 +504,10 @@ function Changes({ data }: { data: Data }) {
         onRowClick={(c) => url.set({ id: c.id })}
         toolbar={
           <>
-            <Input
+            <UrlSearch
               aria-label="Search changes"
               placeholder="Search changes…"
               className="w-full sm:w-60"
-              value={url.get("q")}
-              onChange={(e) => url.set({ q: e.target.value })}
             />
             <FacetFilter
               label="Status"
